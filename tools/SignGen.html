@@ -6611,47 +6611,61 @@
         });
       }
 
-      function isIsrLineCode(code) {
+      function getIsrLineSortOrder(code) {
         const s = String(code || "");
-        return /^O/i.test(s) || /^η/i.test(s);
+        let m = s.match(/^O(\d+)(.*)$/);
+        if (m) {
+          const num = parseInt(m[1], 10);
+          const suf = m[2] || "";
+          const sufRank = suf === "" ? 0 : suf === "A" ? 1 : suf === "B" ? 2 : suf === "i" ? 50 : 10;
+          return 10000 + num * 100 + sufRank;
+        }
+        m = s.match(/^η-(\d+)$/);
+        if (m) return 20000 + parseInt(m[1], 10) * 100;
+        m = s.match(/^η\((\d+)\)$/);
+        if (m) return 30000 + parseInt(m[1], 10) * 100;
+        m = s.match(/^ε\((\d+)\)$/);
+        if (m) return 40000 + parseInt(m[1], 10) * 100;
+        m = s.match(/^ξ\((\d+)\)$/);
+        if (m) return 50000 + parseInt(m[1], 10) * 100;
+        return null;
       }
 
-      function sortLineCodeKey(code) {
-        const s = String(code || "");
-        const m = s.match(/^([A-Za-zα-ωΑ-Ω]+)(\d*)(.*)$/);
-        const pref = m ? m[1] : s;
-        const num = m && m[2] ? parseInt(m[2], 10) : 9999;
-        const rest = m ? m[3] : "";
-        const rank = /^O$/i.test(pref) ? 0 : (/^η$/i.test(pref) ? 1 : 2);
-        return [rank, num, pref, rest];
+      function isIsrLineCode(code) {
+        return getIsrLineSortOrder(code) !== null;
       }
 
       function compareLineCodes(a, b) {
-        const ka = sortLineCodeKey(a);
-        const kb = sortLineCodeKey(b);
-        for (let i = 0; i < ka.length; i++) {
-          if (ka[i] < kb[i]) return -1;
-          if (ka[i] > kb[i]) return 1;
-        }
-        return 0;
+        const oa = getIsrLineSortOrder(a) ?? 99999;
+        const ob = getIsrLineSortOrder(b) ?? 99999;
+        if (oa !== ob) return oa - ob;
+        return String(a).localeCompare(String(b));
       }
 
       function buildTransfersForStation(stationRow, currentLineCode, allLinesMap) {
         const codes = Array.isArray(stationRow.line_codes) ? stationRow.line_codes : [];
         const curLow = String(currentLineCode || "").toLowerCase();
-        const rawCodes = [];
+        const isrCodes = [];
         const seen = new Set();
         for (const c of codes) {
           const low = String(c || "").toLowerCase();
           if (!low || low === curLow || seen.has(low)) continue;
-          seen.add(low);
           const linfo = allLinesMap[c] || allLinesMap[low];
+          const canon = (linfo && linfo.code) || c;
+          // Strictly keep ONLY ISR lines: O -> eta- -> eta() -> epsilon -> xi
+          if (!isIsrLineCode(canon)) continue;
+          seen.add(low);
           if (!linfo) continue;
-          rawCodes.push(linfo.code || c);
+          isrCodes.push(canon);
         }
-        rawCodes.sort(compareLineCodes);
+        isrCodes.sort(compareLineCodes);
 
-        const toTransferObj = (c) => {
+        // Greater than 2 ISR interchange lines -> collapse to "(i)"
+        if (isrCodes.length > 2) {
+          return { transfers: [], info: true };
+        }
+
+        const transfers = isrCodes.map((c) => {
           const linfo = allLinesMap[c] || allLinesMap[String(c).toLowerCase()];
           const col = (linfo && linfo.color) || "#c0e3ff";
           return {
@@ -6661,22 +6675,8 @@
             en: (linfo && linfo.name_en) || c,
             cjk: (linfo && linfo.name_alt) || ""
           };
-        };
-
-        // Rule:
-        // 1. If total transfer lines <= 2: enough space -> show all (O-lines first, then non-O).
-        // 2. If total transfer lines > 2: remove all non-O/non-ISR lines first.
-        //    - If 1..2 O/ISR lines remain -> show only those 1..2 badges.
-        //    - If >2 O/ISR lines remain OR 0 O/ISR lines remain (>2 total) -> collapse to "(i)".
-        if (rawCodes.length <= 2) {
-          return { transfers: rawCodes.map(toTransferObj), info: false };
-        }
-
-        const isrOnly = rawCodes.filter(isIsrLineCode);
-        if (isrOnly.length >= 1 && isrOnly.length <= 2) {
-          return { transfers: isrOnly.map(toTransferObj), info: false };
-        }
-        return { transfers: [], info: true };
+        });
+        return { transfers, info: false };
       }
 
       function loadLineFromSupabasePayload(bundle) {
@@ -6753,10 +6753,16 @@
           .filter(th => th && th.enabled !== false && Array.isArray(th.stations) && th.stations.length > 0)
           .map((th, tIdx) => {
             const viaKey = String(th.via_station_key || "").toLowerCase();
-            const splitId = keyToMainId[viaKey] || (mainStations[mainStations.length - 1] ? mainStations[mainStations.length - 1].id : "m_1");
+            let splitId = keyToMainId[viaKey];
+            if (!splitId) {
+              // Head-to-head junction where viaKey is terminus of partner line connecting to head of mainStations
+              splitId = th.attachEnd === "start"
+                ? (mainStations[0] ? mainStations[0].id : "m_1")
+                : (mainStations[mainStations.length - 1] ? mainStations[mainStations.length - 1].id : "m_1");
+            }
             const partner = th.partnerLine || {};
             const thStations = th.stations
-              .filter(s => String(s.station_key || "").toLowerCase() !== viaKey)
+              .filter(s => String(s.station_key || "").toLowerCase() !== viaKey || !keyToMainId[viaKey])
               .map((st, sIdx) => {
                 const sk = String(st.station_key || st.name_en || "").toLowerCase();
                 const trRes = buildTransfersForStation(st, partner.code || line.code, allLinesMap);
@@ -6968,7 +6974,7 @@
 
       async function fetchFullDatabaseBundle() {
         const [lines, stations, stops, branches, throughs] = await Promise.all([
-          fetchSupabaseRest("lines?select=*&order=code.asc"),
+          fetchSupabaseRest("lines?select=*&order=sort_order.asc,code.asc"),
           fetchSupabaseRest("stations?select=*"),
           fetchSupabaseRest("line_stations?select=*&order=line_code.asc,seq.asc"),
           fetchSupabaseRest("branches?select=*"),
@@ -7002,24 +7008,36 @@
             ...b,
             stations: (b.station_keys || []).map(sk => db.stationsMap[sk] || { station_key: sk, name_en: sk, name_alt: "", line_codes: [line.code] })
           }));
+        // Head-to-head through services ONLY (non-head junctions render as normal lines)
+        const curKeys = stops.map(s => s.station.station_key);
         const throughs = db.throughs
           .filter(t => t.enabled && (t.line_a === line.code || t.line_b === line.code))
           .map(t => {
             const partnerCode = t.line_a === line.code ? t.line_b : t.line_a;
-            const partnerLine = db.allLinesMap[partnerCode] || { code: partnerCode, name_en: partnerCode, name_alt: "", color: "#00a84d" };
+            if (!isIsrLineCode(partnerCode)) return null;
+            const partnerLine = db.allLinesMap[partnerCode];
+            if (!partnerLine) return null;
             const partnerStops = db.stops
               .filter(x => x.line_code === partnerCode)
               .sort((a, b) => a.seq - b.seq)
               .map(x => db.stationsMap[x.station_key] || { station_key: x.station_key, name_en: x.station_key, name_alt: "", line_codes: [partnerCode] });
-            const viaIdx = partnerStops.findIndex(s => s.station_key === t.via_station_key);
+            if (curKeys.length === 0 || partnerStops.length === 0) return null;
+            const partKeys = partnerStops.map(s => s.station_key);
+            const curIdx = curKeys.indexOf(t.via_station_key);
+            const partIdx = partKeys.indexOf(t.via_station_key);
+            const isEnd = (idx, len) => idx === 0 || idx === len - 1;
+            // Reject if via station is in the middle of either line
+            if ((curIdx > 0 && curIdx < curKeys.length - 1) || (partIdx > 0 && partIdx < partKeys.length - 1)) return null;
+            // Must be an endpoint on at least one line (head-to-head)
+            if (!isEnd(curIdx, curKeys.length) && !isEnd(partIdx, partKeys.length)) return null;
             let orderedPartner = partnerStops;
-            if (viaIdx > 0 && viaIdx === partnerStops.length - 1) {
+            let attachEnd = curIdx === 0 ? "start" : (curIdx === curKeys.length - 1 ? "end" : "start");
+            if (partIdx === partnerStops.length - 1) {
               orderedPartner = [...partnerStops].reverse();
-            } else if (viaIdx > 0) {
-              orderedPartner = partnerStops.slice(viaIdx);
             }
-            return { ...t, partnerLine, stations: orderedPartner };
-          });
+            return { ...t, partnerLine, attachEnd, stations: orderedPartner };
+          })
+          .filter(Boolean);
         return { line, stops, allLinesMap: db.allLinesMap, branches, throughs };
       }
 
@@ -7167,7 +7185,7 @@
         hdrForIsr.appendChild(isrBar);
 
         let cachedDb = null;
-        fetchSupabaseRest("lines?select=code,display_code,name_en,name_alt,github_folder&is_isr=eq.true&order=code.asc")
+        fetchSupabaseRest("lines?select=code,display_code,name_en,name_alt,github_folder,sort_order&is_isr=eq.true&order=sort_order.asc,code.asc")
           .then((isrLines) => {
             const sel = document.getElementById("selIsrDbLine");
             if (!sel) return;

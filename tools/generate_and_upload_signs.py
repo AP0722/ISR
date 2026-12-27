@@ -90,7 +90,7 @@ class SupabaseClient:
             return json.loads(resp.read().decode("utf-8"))
 
     def fetch_db(self) -> dict:
-        lines = self.rest_get("lines?select=*&order=code.asc")
+        lines = self.rest_get("lines?select=*&order=sort_order.asc,code.asc")
         stations = self.rest_get("stations?select=*")
         stops = self.rest_get("line_stations?select=*&order=line_code.asc,seq.asc")
         branches = self.rest_get("branches?select=*")
@@ -140,13 +140,14 @@ def build_line_bundle(db: dict, line_code: str) -> dict:
             ]
             branches.append(b_copy)
 
+    cur_keys = [s["station"]["station_key"] for s in stops]
     throughs = []
     for t in db["throughs"]:
         if t.get("enabled", True) and (t["line_a"] == code or t["line_b"] == code):
             partner_code = t["line_b"] if t["line_a"] == code else t["line_a"]
-            partner_line = db["allLinesMap"].get(
-                partner_code, {"code": partner_code, "name_en": partner_code, "name_alt": "", "color": "#00a84d"}
-            )
+            partner_line = db["allLinesMap"].get(partner_code)
+            if not partner_line or not partner_line.get("is_isr"):
+                continue
             partner_stops = [
                 db["stationsMap"].get(
                     x["station_key"],
@@ -154,15 +155,23 @@ def build_line_bundle(db: dict, line_code: str) -> dict:
                 )
                 for x in sorted([s for s in db["stops"] if s["line_code"] == partner_code], key=lambda s: s["seq"])
             ]
+            if not cur_keys or not partner_stops:
+                continue
+            part_keys = [s["station_key"] for s in partner_stops]
             via_key = t.get("via_station_key", "")
-            via_idx = next((i for i, s in enumerate(partner_stops) if s["station_key"] == via_key), -1)
-            ordered_partner = partner_stops
-            if via_idx > 0 and via_idx == len(partner_stops) - 1:
-                ordered_partner = list(reversed(partner_stops))
-            elif via_idx > 0:
-                ordered_partner = partner_stops[via_idx:]
+            cur_idx = cur_keys.index(via_key) if via_key in cur_keys else -1
+            part_idx = part_keys.index(via_key) if via_key in part_keys else -1
+            is_end = lambda idx, ln: idx == 0 or idx == ln - 1
+            # Reject mid-line junctions (head-to-head only)
+            if (0 < cur_idx < len(cur_keys) - 1) or (0 < part_idx < len(part_keys) - 1):
+                continue
+            if not is_end(cur_idx, len(cur_keys)) and not is_end(part_idx, len(part_keys)):
+                continue
+            ordered_partner = list(reversed(partner_stops)) if part_idx == len(partner_stops) - 1 else partner_stops
+            attach_end = "start" if cur_idx == 0 else ("end" if cur_idx == len(cur_keys) - 1 else "start")
             t_copy = dict(t)
             t_copy["partnerLine"] = partner_line
+            t_copy["attachEnd"] = attach_end
             t_copy["stations"] = ordered_partner
             throughs.append(t_copy)
 
@@ -207,7 +216,7 @@ def compute_bundle_hash(bundle: dict) -> str:
     # Deterministic hash ignoring volatile timestamps / sign_hash
     l = bundle["line"]
     canonical = {
-        "rules_v": 2,
+        "rules_v": 3,
         "line": {
             "code": l["code"],
             "display_code": l["display_code"],
