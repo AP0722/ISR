@@ -1,0 +1,62 @@
+name: Sync ISR 5-Chunk PNG Signs
+
+on:
+  repository_dispatch:
+    types: [isr-db-changed]
+  workflow_dispatch:
+    inputs:
+      lines:
+        description: "Optional comma-separated ISR line codes (e.g. O29,O30). Leave empty for changed/queued lines."
+        required: false
+        default: ""
+      generate_all:
+        description: "Regenerate ALL active ISR lines (true/false)"
+        required: false
+        default: "false"
+  schedule:
+    # Safety-net check every 30 minutes (does nothing if no pending DB changes)
+    - cron: "*/30 * * * *"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: isr-sign-sync
+  cancel-in-progress: false
+
+jobs:
+  generate-and-upload:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout AP0722/ISR
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Playwright Chromium
+        run: |
+          python -m pip install --upgrade pip
+          pip install playwright==1.50.0
+          playwright install chromium
+          playwright install-deps chromium
+
+      - name: Generate 5-Chunk PNG Signs & Commit Changed Assets
+        env:
+          SUPABASE_URL: "https://mkyqzgfpqebjmmqvdfmk.supabase.co"
+          SUPABASE_PUBLISHABLE_KEY: "sb_publishable_0TY9MLRf3I95NseW-EhJEg_EIFx3-Un"
+          ISR_ADMIN_TOKEN: ${{ secrets.ISR_ADMIN_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_OWNER: "AP0722"
+          GITHUB_REPO: "ISR"
+          GITHUB_BRANCH: "main"
+        run: |
+          ARGS="--source github_actions"
+          if [ -n "${{ github.event.inputs.lines }}" ]; then
+            ARGS="$ARGS --lines ${{ github.event.inputs.lines }}"
+          elif [ "${{ github.event.inputs.generate_all }}" = "true" ]; then
+            ARGS="$ARGS --all"
+          fi
+          python tools/generate_and_upload_signs.py $ARGS
