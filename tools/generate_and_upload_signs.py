@@ -207,6 +207,7 @@ def compute_bundle_hash(bundle: dict) -> str:
     # Deterministic hash ignoring volatile timestamps / sign_hash
     l = bundle["line"]
     canonical = {
+        "rules_v": 2,
         "line": {
             "code": l["code"],
             "display_code": l["display_code"],
@@ -590,26 +591,41 @@ class GitHubRepoClient:
         parent_sha, base_tree_sha, existing = self.get_branch_tree()
         tree_entries = []
         blob_shas = {}
-        uploaded = 0
+        to_upload = []
 
         for path, raw_bytes in sorted(files.items()):
             local_sha = git_blob_sha1(raw_bytes)
             if existing.get(path) == local_sha:
                 blob_shas[path] = local_sha
-                continue
-            b64 = base64.b64encode(raw_bytes).decode("ascii")
-            blob = self.api(
-                "POST",
-                f"repos/{self.owner}/{self.repo}/git/blobs",
-                {"content": b64, "encoding": "base64"},
-            )
-            sha = blob["sha"]
-            blob_shas[path] = sha
-            tree_entries.append({"path": path, "mode": "100644", "type": "blob", "sha": sha})
-            uploaded += 1
+            else:
+                to_upload.append((path, raw_bytes))
 
-        if not tree_entries:
+        if not to_upload:
             return parent_sha, 0, blob_shas
+
+        print(f"Uploading {len(to_upload)} changed PNG blob(s) ({len(files) - len(to_upload)} unchanged skipped)...", flush=True)
+        for idx, (path, raw_bytes) in enumerate(to_upload, 1):
+            b64 = base64.b64encode(raw_bytes).decode("ascii")
+            last_err = None
+            for attempt in range(4):
+                try:
+                    blob = self.api(
+                        "POST",
+                        f"repos/{self.owner}/{self.repo}/git/blobs",
+                        {"content": b64, "encoding": "base64"},
+                    )
+                    sha = blob["sha"]
+                    blob_shas[path] = sha
+                    tree_entries.append({"path": path, "mode": "100644", "type": "blob", "sha": sha})
+                    last_err = None
+                    break
+                except Exception as exc:
+                    last_err = exc
+                    time.sleep(1.5 * (attempt + 1))
+            if last_err is not None:
+                raise last_err
+            if idx % 50 == 0 or idx == len(to_upload):
+                print(f"  -> Uploaded {idx}/{len(to_upload)} blobs", flush=True)
 
         new_tree = self.api(
             "POST",
@@ -626,7 +642,7 @@ class GitHubRepoClient:
             f"repos/{self.owner}/{self.repo}/git/refs/heads/{self.branch}",
             {"sha": new_commit["sha"], "force": False},
         )
-        return new_commit["sha"], uploaded, blob_shas
+        return new_commit["sha"], len(to_upload), blob_shas
 
 
 # ---------------------------------------------------------------------------
@@ -637,6 +653,7 @@ def run_generation(
     generate_all: bool = False,
     dry_run: bool = False,
     out_dir: str = "",
+    git_push: bool = False,
     source: str = "manual_cli",
     progress_cb=None,
 ) -> dict:
@@ -735,8 +752,36 @@ def run_generation(
 
     commit_sha = None
     uploaded_count = 0
+    blob_shas = {}
     if dry_run:
         log(f"[DRY RUN] Rendered {total_rendered} PNGs across {len(selected)} line(s). Skipped GitHub upload.")
+    elif git_push:
+        repo_root = pathlib.Path.cwd()
+        msg = f"Auto-sync ISR 5-chunk PNG signs ({', '.join(selected[:8])}{'...' if len(selected) > 8 else ''})"
+        changed_paths = []
+        for gh_path, raw_bytes in sorted(all_files_bytes.items()):
+            dest = repo_root / gh_path
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            new_sha = git_blob_sha1(raw_bytes)
+            blob_shas[gh_path] = new_sha
+            if not dest.exists() or git_blob_sha1(dest.read_bytes()) != new_sha:
+                dest.write_bytes(raw_bytes)
+                changed_paths.append(gh_path)
+        uploaded_count = len(changed_paths)
+        if changed_paths:
+            log(f"Staging {uploaded_count} changed PNG(s) via git...")
+            subprocess.run(["git", "config", "user.name", "ISR Sign Bot"], check=True)
+            subprocess.run(["git", "config", "user.email", "isr-bot@users.noreply.github.com"], check=True)
+            # Add folders touched
+            folders = sorted({p.split("/", 1)[0] for p in changed_paths})
+            subprocess.run(["git", "add", "--"] + folders, check=True)
+            subprocess.run(["git", "commit", "-m", msg], check=True)
+            subprocess.run(["git", "push", "origin", f"HEAD:{gh_branch}"], check=True)
+            commit_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+            log(f"Pushed {uploaded_count} changed PNG(s) -> {commit_sha[:12]}")
+        else:
+            commit_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+            log(f"All {total_rendered} rendered PNGs matched working tree (0 changes needed).")
     else:
         gh = GitHubRepoClient(gh_owner, gh_repo, gh_branch, gh_token)
         msg = f"Auto-sync ISR 5-chunk PNG signs ({', '.join(selected[:8])}{'...' if len(selected) > 8 else ''})"
@@ -747,30 +792,29 @@ def run_generation(
         else:
             log(f"All {total_rendered} rendered PNGs matched existing GitHub blobs (0 changes needed).")
 
-        # Sync updated assets & hashes back to Supabase
-        if admin_tok:
-            for code in selected:
-                for a in assets_by_line[code]:
-                    if a["github_path"] in blob_shas:
-                        a["sha"] = blob_shas[a["github_path"]]
-                sb.admin_post({
-                    "action": "upsert_sign_assets",
-                    "line_code": code,
-                    "sign_hash": hashes[code],
-                    "commit_sha": commit_sha or "",
-                    "assets": assets_by_line[code],
-                })
+    if not dry_run and admin_tok:
+        for code in selected:
+            for a in assets_by_line[code]:
+                if a["github_path"] in blob_shas:
+                    a["sha"] = blob_shas[a["github_path"]]
             sb.admin_post({
-                "action": "log_sync",
-                "sync_type": "sign_upload",
-                "source": source,
-                "status": "success",
-                "lines_affected": selected,
-                "files_uploaded": uploaded_count,
-                "message": f"Generated {total_rendered} 5-chunk PNGs for {', '.join(selected)}; uploaded {uploaded_count} changed files to {gh_owner}/{gh_repo}.",
-                "details": {"commit_sha": commit_sha, "rendered": total_rendered, "uploaded": uploaded_count},
+                "action": "upsert_sign_assets",
+                "line_code": code,
+                "sign_hash": hashes[code],
+                "commit_sha": commit_sha or "",
+                "assets": assets_by_line[code],
             })
-            log("Updated Supabase sign_assets, sign_hash, and sync_logs.")
+        sb.admin_post({
+            "action": "log_sync",
+            "sync_type": "sign_upload",
+            "source": source,
+            "status": "success",
+            "lines_affected": selected,
+            "files_uploaded": uploaded_count,
+            "message": f"Generated {total_rendered} 5-chunk PNGs for {', '.join(selected)}; uploaded {uploaded_count} changed files to {gh_owner}/{gh_repo}.",
+            "details": {"commit_sha": commit_sha, "rendered": total_rendered, "uploaded": uploaded_count},
+        })
+        log("Updated Supabase sign_assets, sign_hash, and sync_logs.")
 
     return {
         "ok": True,
@@ -787,6 +831,7 @@ def main():
     parser.add_argument("--all", action="store_true", help="Regenerate ALL active ISR lines with stations.")
     parser.add_argument("--dry-run", action="store_true", help="Render PNGs without pushing to GitHub or updating Supabase.")
     parser.add_argument("--out-dir", default="", help="Optional local folder to save rendered PNGs.")
+    parser.add_argument("--git-push", action="store_true", help="Write PNGs into local git checkout and git commit+push (fast for CI).")
     parser.add_argument("--source", default="manual_cli", help="Source label for sync_logs.")
     args = parser.parse_args()
 
@@ -796,6 +841,7 @@ def main():
         generate_all=args.all,
         dry_run=args.dry_run,
         out_dir=args.out_dir,
+        git_push=args.git_push,
         source=args.source,
     )
     print(json.dumps(result, indent=2, ensure_ascii=False))

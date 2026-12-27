@@ -6611,10 +6611,35 @@
         });
       }
 
+      function isIsrLineCode(code) {
+        const s = String(code || "");
+        return /^O/i.test(s) || /^η/i.test(s);
+      }
+
+      function sortLineCodeKey(code) {
+        const s = String(code || "");
+        const m = s.match(/^([A-Za-zα-ωΑ-Ω]+)(\d*)(.*)$/);
+        const pref = m ? m[1] : s;
+        const num = m && m[2] ? parseInt(m[2], 10) : 9999;
+        const rest = m ? m[3] : "";
+        const rank = /^O$/i.test(pref) ? 0 : (/^η$/i.test(pref) ? 1 : 2);
+        return [rank, num, pref, rest];
+      }
+
+      function compareLineCodes(a, b) {
+        const ka = sortLineCodeKey(a);
+        const kb = sortLineCodeKey(b);
+        for (let i = 0; i < ka.length; i++) {
+          if (ka[i] < kb[i]) return -1;
+          if (ka[i] > kb[i]) return 1;
+        }
+        return 0;
+      }
+
       function buildTransfersForStation(stationRow, currentLineCode, allLinesMap) {
         const codes = Array.isArray(stationRow.line_codes) ? stationRow.line_codes : [];
         const curLow = String(currentLineCode || "").toLowerCase();
-        const out = [];
+        const rawCodes = [];
         const seen = new Set();
         for (const c of codes) {
           const low = String(c || "").toLowerCase();
@@ -6622,16 +6647,36 @@
           seen.add(low);
           const linfo = allLinesMap[c] || allLinesMap[low];
           if (!linfo) continue;
-          const col = linfo.color || "#c0e3ff";
-          out.push({
-            color: col,
-            textColor: linfo.fg_color || getLuminanceTextColor(col),
-            num: linfo.display_code || linfo.code || c,
-            en: linfo.name_en || c,
-            cjk: linfo.name_alt || ""
-          });
+          rawCodes.push(linfo.code || c);
         }
-        return out;
+        rawCodes.sort(compareLineCodes);
+
+        const toTransferObj = (c) => {
+          const linfo = allLinesMap[c] || allLinesMap[String(c).toLowerCase()];
+          const col = (linfo && linfo.color) || "#c0e3ff";
+          return {
+            color: col,
+            textColor: (linfo && linfo.fg_color) || getLuminanceTextColor(col),
+            num: (linfo && linfo.display_code) || (linfo && linfo.code) || c,
+            en: (linfo && linfo.name_en) || c,
+            cjk: (linfo && linfo.name_alt) || ""
+          };
+        };
+
+        // Rule:
+        // 1. If total transfer lines <= 2: enough space -> show all (O-lines first, then non-O).
+        // 2. If total transfer lines > 2: remove all non-O/non-ISR lines first.
+        //    - If 1..2 O/ISR lines remain -> show only those 1..2 badges.
+        //    - If >2 O/ISR lines remain OR 0 O/ISR lines remain (>2 total) -> collapse to "(i)".
+        if (rawCodes.length <= 2) {
+          return { transfers: rawCodes.map(toTransferObj), info: false };
+        }
+
+        const isrOnly = rawCodes.filter(isIsrLineCode);
+        if (isrOnly.length >= 1 && isrOnly.length <= 2) {
+          return { transfers: isrOnly.map(toTransferObj), info: false };
+        }
+        return { transfers: [], info: true };
       }
 
       function loadLineFromSupabasePayload(bundle) {
@@ -6658,16 +6703,16 @@
           const id = `m_${idx + 1}`;
           const sk = String(st.station_key || st.name_en || "").toLowerCase();
           keyToMainId[sk] = id;
-          const transfers = Array.isArray(stItem.custom_transfers)
-            ? stItem.custom_transfers
+          const trRes = Array.isArray(stItem.custom_transfers)
+            ? { transfers: stItem.custom_transfers, info: stItem.custom_transfers.length > 2 }
             : buildTransfersForStation(st, line.code, allLinesMap);
           return {
             id,
             stationKey: sk,
             en: st.name_en || sk,
             cjk: st.name_alt || "",
-            info: Boolean(stItem.show_info) || transfers.length > 2,
-            transfers
+            info: Boolean(stItem.show_info) || trRes.info,
+            transfers: trRes.info ? [] : trRes.transfers
           };
         });
 
@@ -6682,14 +6727,14 @@
               .filter(s => String(s.station_key || "").toLowerCase() !== divKey)
               .map((st, sIdx) => {
                 const sk = String(st.station_key || st.name_en || "").toLowerCase();
-                const transfers = buildTransfersForStation(st, line.code, allLinesMap);
+                const trRes = buildTransfersForStation(st, line.code, allLinesMap);
                 return {
                   id: `br_${bIdx + 1}_s_${sIdx + 1}`,
                   stationKey: sk,
                   en: st.name_en || sk,
                   cjk: st.name_alt || "",
-                  info: transfers.length > 2,
-                  transfers
+                  info: trRes.info,
+                  transfers: trRes.info ? [] : trRes.transfers
                 };
               });
             return {
@@ -6714,14 +6759,14 @@
               .filter(s => String(s.station_key || "").toLowerCase() !== viaKey)
               .map((st, sIdx) => {
                 const sk = String(st.station_key || st.name_en || "").toLowerCase();
-                const transfers = buildTransfersForStation(st, partner.code || line.code, allLinesMap);
+                const trRes = buildTransfersForStation(st, partner.code || line.code, allLinesMap);
                 return {
                   id: `th_${tIdx + 1}_s_${sIdx + 1}`,
                   stationKey: sk,
                   en: st.name_en || sk,
                   cjk: st.name_alt || "",
-                  info: transfers.length > 2,
-                  transfers
+                  info: trRes.info,
+                  transfers: trRes.info ? [] : trRes.transfers
                 };
               });
             return {
@@ -7040,6 +7085,67 @@
           return { folder: githubFolder, station: stName, chunks, emptyUrl: `${base}/Empty.png` };
         }
       };
+
+      // Cross-origin-safe postMessage RPC bridge (allows ISR_Dashboard.html to drive SignGen.html even via file://)
+      window.addEventListener("message", async (ev) => {
+        const msg = ev.data;
+        if (!msg || msg.type !== "ISR_ENGINE_RPC" || !msg.reqId) return;
+        const reply = (ok, payload) => {
+          try {
+            ev.source.postMessage(
+              { type: "ISR_ENGINE_RPC_RESULT", reqId: msg.reqId, ok, ...(ok ? { result: payload } : { error: String(payload) }) },
+              "*"
+            );
+          } catch (e) {}
+        };
+        try {
+          const eng = window.ISRSignEngine;
+          const a = msg.args || {};
+          if (msg.method === "ping") {
+            return reply(true, { ready: true });
+          }
+          if (msg.method === "loadLine") {
+            const info = eng.loadLineFromSupabasePayload(a.bundle);
+            const st = eng.getState();
+            return reply(true, {
+              info,
+              mainStations: (st.routeMaster && st.routeMaster.mainStations) || [],
+              branches: (st.routeMaster && st.routeMaster.branches) || [],
+            });
+          }
+          if (msg.method === "renderPreview") {
+            eng.setViewOptions({
+              stationId: a.stationId,
+              direction: a.direction,
+              arrowDir: a.arrowDir,
+              platformNum: a.platformNum,
+            });
+            const st = eng.getState();
+            const allSt = [...((st.routeMaster && st.routeMaster.mainStations) || [])];
+            ((st.routeMaster && st.routeMaster.branches) || []).forEach(b => {
+              if (b && b.enabled && Array.isArray(b.stations)) allSt.push(...b.stations);
+            });
+            const curSt = allSt.find(s => s.id === a.stationId) || allSt[0] || null;
+            const pngBase64 = await eng.renderCurrentFullSignPngBase64();
+            const manifest = eng.getCurrent5ChunkManifest(a.githubFolder);
+            return reply(true, { pngBase64, manifest, currentStation: curSt });
+          }
+          if (msg.method === "generateAll5ChunkPngs") {
+            const assets = await eng.generateAll5ChunkPngs({ asBase64: true });
+            return reply(true, { assets });
+          }
+          return reply(false, `Unknown RPC method: ${msg.method}`);
+        } catch (err) {
+          return reply(false, err && err.message ? err.message : String(err));
+        }
+      });
+
+      // Notify parent frame (if embedded in ISR_Dashboard.html) that engine is ready
+      try {
+        if (window.parent && window.parent !== window) {
+          window.parent.postMessage({ type: "ISR_ENGINE_READY" }, "*");
+        }
+      } catch (e) {}
 
       // Inject compact Supabase ISR Line Picker into SignGen.html header (works standalone too!)
       const hdrForIsr = document.getElementById("desktopHeaderActions");

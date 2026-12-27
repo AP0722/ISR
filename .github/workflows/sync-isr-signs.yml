@@ -55,7 +55,7 @@ jobs:
           GITHUB_REPO: "ISR"
           GITHUB_BRANCH: "main"
         run: |
-          ARGS="--source github_actions"
+          ARGS="--source github_actions --git-push"
           if [ -n "${{ github.event.inputs.lines }}" ]; then
             ARGS="$ARGS --lines ${{ github.event.inputs.lines }}"
           elif [ "${{ github.event.inputs.generate_all }}" = "true" ]; then
