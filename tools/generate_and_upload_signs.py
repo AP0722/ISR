@@ -430,6 +430,8 @@ class SignGenRenderer:
             [
                 browser_bin,
                 "--headless=new",
+                "--no-sandbox",
+                "--disable-dev-shm-usage",
                 f"--remote-debugging-port={cdp_port}",
                 f"--user-data-dir={self._tmp_profile}",
                 "--disable-gpu",
