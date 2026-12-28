@@ -216,7 +216,7 @@ def compute_bundle_hash(bundle: dict) -> str:
     # Deterministic hash ignoring volatile timestamps / sign_hash
     l = bundle["line"]
     canonical = {
-        "rules_v": 3,
+        "rules_v": 4,
         "line": {
             "code": l["code"],
             "display_code": l["display_code"],
@@ -723,6 +723,14 @@ def run_generation(
     assets_by_line = {}
     total_rendered = 0
 
+    # Local image mirror directory (ISR_General_File/image/<Line>/<File>.png)
+    # Automatically overwrites old local copies whenever new PNGs are generated locally!
+    local_image_dir = None
+    if out_dir:
+        local_image_dir = pathlib.Path(out_dir)
+    elif not git_push and (ROOT / "SignGen.html").exists():
+        local_image_dir = ROOT / "image"
+
     signgen_dir = ROOT if (ROOT / "SignGen.html").exists() else pathlib.Path(__file__).resolve().parent
     with SignGenRenderer(signgen_dir) as renderer:
         for code in selected:
@@ -737,10 +745,14 @@ def run_generation(
                 all_files_bytes[gh_path] = raw_bytes
                 total_rendered += 1
 
-                if out_dir:
-                    dest = pathlib.Path(out_dir) / folder / item["file_name"]
+                if local_image_dir is not None:
+                    dest = local_image_dir / folder / item["file_name"]
                     dest.parent.mkdir(parents=True, exist_ok=True)
-                    dest.write_bytes(raw_bytes)
+                    new_sha = git_blob_sha1(raw_bytes)
+                    if not dest.exists() or git_blob_sha1(dest.read_bytes()) != new_sha:
+                        tmp = dest.with_suffix(".png.tmp")
+                        tmp.write_bytes(raw_bytes)
+                        tmp.replace(dest)
 
                 line_assets.append({
                     "line_code": code,

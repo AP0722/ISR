@@ -6646,26 +6646,22 @@
         const codes = Array.isArray(stationRow.line_codes) ? stationRow.line_codes : [];
         const curLow = String(currentLineCode || "").toLowerCase();
         const isrCodes = [];
+        const otherCodes = [];
         const seen = new Set();
         for (const c of codes) {
           const low = String(c || "").toLowerCase();
           if (!low || low === curLow || seen.has(low)) continue;
           const linfo = allLinesMap[c] || allLinesMap[low];
-          const canon = (linfo && linfo.code) || c;
-          // Strictly keep ONLY ISR lines: O -> eta- -> eta() -> epsilon -> xi
-          if (!isIsrLineCode(canon)) continue;
-          seen.add(low);
           if (!linfo) continue;
-          isrCodes.push(canon);
+          const canon = linfo.code || c;
+          seen.add(low);
+          if (isIsrLineCode(canon)) isrCodes.push(canon);
+          else otherCodes.push(canon);
         }
         isrCodes.sort(compareLineCodes);
+        otherCodes.sort((a, b) => String(a).localeCompare(String(b), undefined, { numeric: true }));
 
-        // Greater than 2 ISR interchange lines -> collapse to "(i)"
-        if (isrCodes.length > 2) {
-          return { transfers: [], info: true };
-        }
-
-        const transfers = isrCodes.map((c) => {
+        const toTransferObj = (c) => {
           const linfo = allLinesMap[c] || allLinesMap[String(c).toLowerCase()];
           const col = (linfo && linfo.color) || "#c0e3ff";
           return {
@@ -6675,8 +6671,31 @@
             en: (linfo && linfo.name_en) || c,
             cjk: (linfo && linfo.name_alt) || ""
           };
-        });
-        return { transfers, info: false };
+        };
+
+        // Exact ISR interchange display rules:
+        // - >= 3 ISR lines                       -> red "(i)" icon
+        // - 2 ISR lines (+ any other lines)      -> show the 2 ISR lines only
+        // - 1 ISR line  + 1 other line           -> show BOTH (1 ISR + 1 other)
+        // - 1 ISR line  + 0 or 2+ other lines    -> show ONLY the 1 ISR line
+        // - 0 ISR lines + 1..2 other lines       -> show the 1..2 other lines
+        // - 0 ISR lines + 3+ other lines         -> show nothing (hide non-ISR)
+        if (isrCodes.length >= 3) {
+          return { transfers: [], info: true };
+        }
+        if (isrCodes.length === 2) {
+          return { transfers: isrCodes.map(toTransferObj), info: false };
+        }
+        if (isrCodes.length === 1) {
+          if (otherCodes.length === 1) {
+            return { transfers: [isrCodes[0], otherCodes[0]].map(toTransferObj), info: false };
+          }
+          return { transfers: [isrCodes[0]].map(toTransferObj), info: false };
+        }
+        if (otherCodes.length >= 1 && otherCodes.length <= 2) {
+          return { transfers: otherCodes.map(toTransferObj), info: false };
+        }
+        return { transfers: [], info: false };
       }
 
       function loadLineFromSupabasePayload(bundle) {
