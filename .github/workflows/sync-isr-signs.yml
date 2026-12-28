@@ -14,8 +14,8 @@ on:
         required: false
         default: "false"
   schedule:
-    # Safety-net check every 30 minutes (does nothing if no pending DB changes)
-    - cron: "*/30 * * * *"
+    # Auto-poll Redstone SQL -> Supabase -> GitHub every 15 minutes (exits fast if nothing changed)
+    - cron: "*/15 * * * *"
 
 permissions:
   contents: write
@@ -35,6 +35,22 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+
+      - name: Scan Live Redstone SQL -> Supabase
+        env:
+          ISR_ADMIN_TOKEN: ${{ secrets.ISR_ADMIN_TOKEN }}
+        run: |
+          python -c '
+          import os, json, urllib.request
+          req = urllib.request.Request(
+              "https://mkyqzgfpqebjmmqvdfmk.supabase.co/functions/v1/isr-sync-api",
+              data=json.dumps({"action": "sync_exaroton", "source": "github_actions_cron"}).encode("utf-8"),
+              method="POST",
+              headers={"Content-Type": "application/json", "x-isr-admin-token": os.environ["ISR_ADMIN_TOKEN"], "User-Agent": "ISR-GHActions/1.0"},
+          )
+          with urllib.request.urlopen(req, timeout=90) as r:
+              print("Redstone scan result:", r.read().decode("utf-8"))
+          '
 
       - name: Verify Headless Chrome
         run: |
