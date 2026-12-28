@@ -11,6 +11,7 @@ ISR 5-Chunk PNG Sign Generator & Atomic GitHub Sync
 """
 import argparse
 import base64
+import concurrent.futures
 import functools
 import hashlib
 import http.server
@@ -297,7 +298,10 @@ def compute_bundle_hash(bundle: dict) -> str:
                 "div": b["divergence_station_key"],
                 "merge": b.get("merge_station_key"),
                 "color": b.get("color"),
-                "stops": [(s["station_key"], s["name_en"], s["name_alt"]) for s in b["stations"]],
+                "stops": [
+                    (s["station_key"], s["name_en"], s["name_alt"], sorted(s.get("line_codes") or []))
+                    for s in b["stations"]
+                ],
             }
             for b in bundle["branches"]
         ],
@@ -309,7 +313,10 @@ def compute_bundle_hash(bundle: dict) -> str:
                 "partner": t["partnerLine"]["code"],
                 "partnerIsIsr": bool(t["partnerLine"].get("is_isr")),
                 "color": t["partnerLine"].get("color"),
-                "stops": [(s["station_key"], s["name_en"], s["name_alt"]) for s in t["stations"]],
+                "stops": [
+                    (s["station_key"], s["name_en"], s["name_alt"], sorted(s.get("line_codes") or []))
+                    for s in t["stations"]
+                ],
             }
             for t in bundle["throughs"]
         ],
@@ -664,7 +671,9 @@ class GitHubRepoClient:
             return parent_sha, 0, blob_shas
 
         print(f"Uploading {len(to_upload)} changed PNG blob(s) ({len(files) - len(to_upload)} unchanged skipped)...", flush=True)
-        for idx, (path, raw_bytes) in enumerate(to_upload, 1):
+
+        def _upload_one(item):
+            path, raw_bytes = item
             b64 = base64.b64encode(raw_bytes).decode("ascii")
             last_err = None
             for attempt in range(4):
@@ -674,18 +683,21 @@ class GitHubRepoClient:
                         f"repos/{self.owner}/{self.repo}/git/blobs",
                         {"content": b64, "encoding": "base64"},
                     )
-                    sha = blob["sha"]
-                    blob_shas[path] = sha
-                    tree_entries.append({"path": path, "mode": "100644", "type": "blob", "sha": sha})
-                    last_err = None
-                    break
+                    return path, blob["sha"]
                 except Exception as exc:
                     last_err = exc
                     time.sleep(1.5 * (attempt + 1))
-            if last_err is not None:
-                raise last_err
-            if idx % 50 == 0 or idx == len(to_upload):
-                print(f"  -> Uploaded {idx}/{len(to_upload)} blobs", flush=True)
+            raise last_err
+
+        workers = min(6, max(1, len(to_upload)))
+        done_count = 0
+        with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+            for path, sha in pool.map(_upload_one, to_upload):
+                blob_shas[path] = sha
+                tree_entries.append({"path": path, "mode": "100644", "type": "blob", "sha": sha})
+                done_count += 1
+                if done_count % 50 == 0 or done_count == len(to_upload):
+                    print(f"  -> Uploaded {done_count}/{len(to_upload)} blobs", flush=True)
 
         new_tree = self.api(
             "POST",
