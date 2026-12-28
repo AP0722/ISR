@@ -144,9 +144,10 @@ def build_line_bundle(db: dict, line_code: str) -> dict:
     throughs = []
     for t in db["throughs"]:
         if t.get("enabled", True) and (t["line_a"] == code or t["line_b"] == code):
-            partner_code = t["line_b"] if t["line_a"] == code else t["line_a"]
+            is_line_a = (t["line_a"] == code)
+            partner_code = t["line_b"] if is_line_a else t["line_a"]
             partner_line = db["allLinesMap"].get(partner_code)
-            if not partner_line or not partner_line.get("is_isr"):
+            if not partner_line:
                 continue
             partner_stops = [
                 db["stationsMap"].get(
@@ -158,19 +159,66 @@ def build_line_bundle(db: dict, line_code: str) -> dict:
             if not cur_keys or not partner_stops:
                 continue
             part_keys = [s["station_key"] for s in partner_stops]
-            via_key = t.get("via_station_key", "")
+            via_key = (t.get("via_station_key") or "").lower()
             cur_idx = cur_keys.index(via_key) if via_key in cur_keys else -1
             part_idx = part_keys.index(via_key) if via_key in part_keys else -1
             is_end = lambda idx, ln: idx == 0 or idx == ln - 1
-            # Reject mid-line junctions (head-to-head only)
+            # Reject mid-line junctions (head-to-head terminal connections only! e.g. exclude O2 <-> O7 via Mise-Boku)
             if (0 < cur_idx < len(cur_keys) - 1) or (0 < part_idx < len(part_keys) - 1):
                 continue
             if not is_end(cur_idx, len(cur_keys)) and not is_end(part_idx, len(part_keys)):
                 continue
-            ordered_partner = list(reversed(partner_stops)) if part_idx == len(partner_stops) - 1 else partner_stops
-            attach_end = "start" if cur_idx == 0 else ("end" if cur_idx == len(cur_keys) - 1 else "start")
+
+            # Determine which end of partner_stops connects to our line's terminal
+            toward_partner_key = (t.get("toward_b_station_key") if is_line_a else t.get("toward_a_station_key")) or ""
+            toward_partner_key = toward_partner_key.lower()
+            notes_low = (t.get("notes") or "").lower()
+            reverse_partner = False
+            if part_idx == len(partner_stops) - 1:
+                reverse_partner = True
+            elif part_idx == 0:
+                reverse_partner = False
+            else:
+                # Adjacent head-to-head terminals (via_key is on cur_line, not in part_keys):
+                # e.g. O5 (Wang Tuen Ngai) <-> A7 (Origin is last stop, toward_b = Miraleaf Outpost)
+                # e.g. O8 (Hoi Lung Wan) <-> O39 (Hydragon Bends is first stop, toward_a = Alberial)
+                # e.g. O39 (Hydragon Bends) <-> O8 (Hoi Lung Wan is last stop, toward_b = Sculphora)
+                if len(part_keys) > 1 and part_keys[-1] and part_keys[-1] in notes_low and part_keys[0] not in notes_low:
+                    reverse_partner = True
+                elif len(part_keys) > 1 and part_keys[0] and part_keys[0] in notes_low and part_keys[-1] not in notes_low:
+                    reverse_partner = False
+                elif toward_partner_key in part_keys:
+                    tp_idx = part_keys.index(toward_partner_key)
+                    # If traveling toward a stop closer to index 0, we enter at the far end (len - 1) and walk backwards
+                    reverse_partner = tp_idx < (len(part_keys) - 1) / 2.0
+
+            ordered_partner = list(reversed(partner_stops)) if reverse_partner else partner_stops
+            if cur_idx == 0:
+                attach_end = "start"
+            elif cur_idx == len(cur_keys) - 1:
+                attach_end = "end"
+            else:
+                # via_key is on partner line (e.g. O39 looking at O8 via Hoi Lung Wan):
+                # check toward_self_key to see which end of our own line faces the junction
+                toward_self_key = (t.get("toward_a_station_key") if is_line_a else t.get("toward_b_station_key")) or ""
+                toward_self_key = toward_self_key.lower()
+                if toward_self_key in cur_keys:
+                    ts_idx = cur_keys.index(toward_self_key)
+                    # Moving toward ts_idx from the junction -> junction is at the OPPOSITE end of cur_keys!
+                    attach_end = "start" if ts_idx >= (len(cur_keys) - 1) / 2.0 else "end"
+                else:
+                    attach_end = "start"
+
             t_copy = dict(t)
-            t_copy["partnerLine"] = partner_line
+            t_copy["partnerLine"] = {
+                "code": partner_line["code"],
+                "display_code": partner_line.get("display_code") or partner_line["code"],
+                "name_en": partner_line.get("name_en") or "",
+                "name_alt": partner_line.get("name_alt") or "",
+                "color": partner_line.get("color") or "#00a84d",
+                "fg_color": partner_line.get("fg_color") or "#ffffff",
+                "is_isr": bool(partner_line.get("is_isr")),
+            }
             t_copy["attachEnd"] = attach_end
             t_copy["stations"] = ordered_partner
             throughs.append(t_copy)
@@ -200,6 +248,7 @@ def build_line_bundle(db: dict, line_code: str) -> dict:
                 "name_alt": li["name_alt"],
                 "color": li["color"],
                 "fg_color": li["fg_color"],
+                "is_isr": bool(li.get("is_isr")),
             }
             slim_lines[li["code"].lower()] = slim_lines[li["code"]]
 
@@ -216,7 +265,7 @@ def compute_bundle_hash(bundle: dict) -> str:
     # Deterministic hash ignoring volatile timestamps / sign_hash
     l = bundle["line"]
     canonical = {
-        "rules_v": 4,
+        "rules_v": 5,
         "line": {
             "code": l["code"],
             "display_code": l["display_code"],
@@ -256,7 +305,9 @@ def compute_bundle_hash(bundle: dict) -> str:
             {
                 "id": t["id"],
                 "via": t["via_station_key"],
+                "attachEnd": t.get("attachEnd"),
                 "partner": t["partnerLine"]["code"],
+                "partnerIsIsr": bool(t["partnerLine"].get("is_isr")),
                 "color": t["partnerLine"].get("color"),
                 "stops": [(s["station_key"], s["name_en"], s["name_alt"]) for s in t["stations"]],
             }

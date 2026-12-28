@@ -1170,6 +1170,7 @@
         throughColor: "#00a84d",
         throughEn: "Through Service",
         throughCjk: "直通運轉",
+        destThroughBadge: null,
         showFooter: true,
         footerText: "Interchange Information is given by:      轉乘資訊請見:     /rse transit station info [StationCode]",
         showGrid: true,
@@ -1371,6 +1372,7 @@
       merged.throughColor = String(merged.throughColor || "#00a84d");
       merged.throughEn = String(merged.throughEn ?? "Through Service");
       merged.throughCjk = String(merged.throughCjk ?? "直通運轉");
+      merged.destThroughBadge = raw.destThroughBadge && typeof raw.destThroughBadge === "object" ? raw.destThroughBadge : null;
       merged.exportSaveMode = merged.exportSaveMode === "download" ? "download" : "saveAs";
       merged.exportZip = merged.exportZip !== undefined ? Boolean(merged.exportZip) : true;
       merged.stationInputMode = merged.stationInputMode === "lineList" ? "lineList" : "manual";
@@ -2437,14 +2439,47 @@
   layerC.push(`<text fill="#ffffff" font-family="KorailL, Korail, NotoSansHKRegular, NotoSansJP, 'Noto Sans HK', 'Noto Sans JP', sans-serif" font-size="${platMetrics.fontSize}" text-anchor="middle" x="${platCx}" y="${(platCy + platMetrics.baselineOffset).toFixed(2)}">${escapeXml(s.platformNum)}</text>`);
 
   const destCenterX = layout.destX + 1024;
-  const destEnFs = fitFontSize(s.destEn, 197.9, 1900, false);
-  layerC.push(`<text fill="#ffffff" font-family="KorailL, Korail, NotoSansHKRegular, NotoSansJP, 'Noto Sans HK', 'Noto Sans JP', sans-serif" font-size="${destEnFs}" text-anchor="middle" x="${destCenterX}" y="295.23">${escapeXml(s.destEn)}</text>`);
-  if (s.useOriginalPaths && s.destCjk === "往汴州") {
-    const destPathShift = layout.destX - 2048;
-    layerC.push(`<g fill="#ffffff" transform="translate(${destPathShift}, 0)">${ORIGINAL_PATHS.destCjk.map(d => `<path d="${d}"/>`).join("")}</g>`);
+  if (s.destThroughBadge && s.destThroughBadge.code) {
+    // Head-to-head Through Service Destination layout (matches O5/Dest_BN.jpg)
+    const dt = s.destThroughBadge;
+    const dtEnFs = fitFontSize(s.destEn, 162, 1880, false);
+    const dtCjkFs = fitFontSize(s.destCjk, 272, 1880, true);
+    layerC.push(`<text fill="#ffffff" font-family="KorailL, Korail, NotoSansHKRegular, NotoSansJP, 'Noto Sans HK', 'Noto Sans JP', sans-serif" font-size="${dtEnFs}" text-anchor="middle" x="${destCenterX}" y="220">${escapeXml(s.destEn)}</text>`);
+    layerC.push(`<text fill="#ffffff" font-family="${secondFont}" font-size="${dtCjkFs}" font-weight="400" text-anchor="middle" x="${destCenterX}" y="510">${escapeXml(s.destCjk)}</text>`);
+
+    const subLeftX = layout.destX + 455;
+    layerC.push(`<text fill="#ffffff" font-family="KorailL, Korail, NotoSansHKRegular, NotoSansJP, 'Noto Sans HK', 'Noto Sans JP', sans-serif" font-size="64" text-anchor="start" x="${subLeftX}" y="646">Through Service:</text>`);
+    layerC.push(`<text fill="#ffffff" font-family="${secondFont}" font-size="96" font-weight="400" text-anchor="start" x="${subLeftX}" y="756">直通轉乘:</text>`);
+
+    const dtPillX = layout.destX + 1080;
+    const dtPillY = 590;
+    const dtPillW = 515;
+    const dtPillH = 192;
+    const dtPillR = 54;
+    const dtCol = dt.color || "#2D2F8F";
+    const dtFg = dt.fgColor || getLuminanceTextColor(dtCol);
+    const dtCircCx = dtPillX + 98;
+    const dtCircCy = dtPillY + dtPillH / 2;
+    const dtCircR = 76;
+    layerC.push(`<rect fill="${dtCol}" x="${dtPillX}" y="${dtPillY}" width="${dtPillW}" height="${dtPillH}" rx="${dtPillR}" ry="${dtPillR}"/>`);
+    layerC.push(`<circle fill="${dtFg}" cx="${dtCircCx}" cy="${dtCircCy}" r="${dtCircR}"/>`);
+    const dtCodeM = getCircleNumberMetrics(dt.code, dtCircR, 1.24, 0.84);
+    layerC.push(`<text fill="${dtCol}" font-family="KorailL, Korail, NotoSansHKRegular, NotoSansJP, 'Noto Sans HK', 'Noto Sans JP', sans-serif" font-size="${dtCodeM.fontSize}" text-anchor="middle" x="${dtCircCx}" y="${(dtCircCy + dtCodeM.baselineOffset).toFixed(2)}">${escapeXml(dt.code)}</text>`);
+    const dtTextX = dtPillX + 340;
+    const dtNameEnFs = fitFontSize(dt.en || "", 42, 300, false);
+    const dtNameCjkFs = fitFontSize(dt.cjk || "", 70, 300, true);
+    layerC.push(`<text fill="${dtFg}" font-family="KorailL, Korail, NotoSansHKRegular, NotoSansJP, 'Noto Sans HK', 'Noto Sans JP', sans-serif" font-size="${dtNameEnFs}" text-anchor="middle" x="${dtTextX}" y="${dtPillY + 68}">${escapeXml(dt.en || "")}</text>`);
+    layerC.push(`<text fill="${dtFg}" font-family="${secondFont}" font-size="${dtNameCjkFs}" font-weight="400" text-anchor="middle" x="${dtTextX}" y="${dtPillY + 148}">${escapeXml(dt.cjk || "")}</text>`);
   } else {
-    const destCjkFs = fitFontSize(s.destCjk, 345, 1900, true);
-    layerC.push(`<text fill="#ffffff" font-family="${secondFont}" font-size="${destCjkFs}" font-weight="400" text-anchor="middle" x="${destCenterX}" y="675">${escapeXml(s.destCjk)}</text>`);
+    const destEnFs = fitFontSize(s.destEn, 197.9, 1900, false);
+    layerC.push(`<text fill="#ffffff" font-family="KorailL, Korail, NotoSansHKRegular, NotoSansJP, 'Noto Sans HK', 'Noto Sans JP', sans-serif" font-size="${destEnFs}" text-anchor="middle" x="${destCenterX}" y="295.23">${escapeXml(s.destEn)}</text>`);
+    if (s.useOriginalPaths && s.destCjk === "往汴州") {
+      const destPathShift = layout.destX - 2048;
+      layerC.push(`<g fill="#ffffff" transform="translate(${destPathShift}, 0)">${ORIGINAL_PATHS.destCjk.map(d => `<path d="${d}"/>`).join("")}</g>`);
+    } else {
+      const destCjkFs = fitFontSize(s.destCjk, 345, 1900, true);
+      layerC.push(`<text fill="#ffffff" font-family="${secondFont}" font-size="${destCjkFs}" font-weight="400" text-anchor="middle" x="${destCenterX}" y="675">${escapeXml(s.destCjk)}</text>`);
+    }
   }
 
   const lineCodeMetrics = getCircleNumberMetrics(s.lineCode, pillCircleR, 1.2135, 0.84);
@@ -4015,23 +4050,48 @@
       state.throughAllBranch = signThroughAllBranch;
       state.throughSwapColors = signThroughSwapColors;
 
-      // Determine terminal station in current travel direction for automatic destination & direction label
+      // Determine terminal station in current travel direction for automatic destination & direction label.
+      // Head-to-head through service rules:
+      //  - Inter-ISR head-to-head (e.g. O8 <-> O39): show the real far terminal (Alberial / Sculphora).
+      //  - ISR <-> Other head-to-head: keep our own line's terminal by default; for O5, also show the Through Service partner badge.
       let terminalStation = null;
-      
-      // FIX: We completely ignore the throughList here so Through Services do NOT become the terminal.
-      // It strictly uses the end of the main line or branch line.
+      let destThroughBadge = null;
+
+      const headToHeadThrough = (Array.isArray(rm.throughs) ? rm.throughs : []).find(th => {
+        if (!th || th.enabled === false || !Array.isArray(th.stations) || th.stations.length === 0) return false;
+        const sIdx = mainList.findIndex(s => s.id === th.splitId);
+        const matchesDir = isForward
+          ? (th.attachEnd === "end" || (sIdx === mainList.length - 1 && mainList.length > 1))
+          : (th.attachEnd === "start" || sIdx === 0);
+        return matchesDir;
+      });
+
       if ((rm.targetService === "branchOnly" || rm.targetService === "throughOnly") && branchList.length > 0 && isForward) {
         terminalStation = branchList[branchList.length - 1];
       } else if (curInBranchIdx !== -1 && isForward && mergeMainIdx === -1 && branchList.length > 0) {
         terminalStation = branchList[branchList.length - 1];
+      } else if (headToHeadThrough && headToHeadThrough.partnerIsIsr) {
+        terminalStation = headToHeadThrough.stations[headToHeadThrough.stations.length - 1];
       } else if (mainList.length > 0) {
         terminalStation = isForward ? mainList[mainList.length - 1] : mainList[0];
+        if (headToHeadThrough && headToHeadThrough.showDestThroughBadge) {
+          destThroughBadge = {
+            code: headToHeadThrough.partnerCode || "",
+            en: headToHeadThrough.partnerEn || "",
+            cjk: headToHeadThrough.partnerCjk || "",
+            color: headToHeadThrough.partnerColor || "#2D2F8F",
+            fgColor: headToHeadThrough.partnerFgColor || "#ffffff"
+          };
+        }
       }
 
-      if (updateDest && terminalStation && (terminalStation.en || terminalStation.cjk)) {
-        const auto = formatAutoDestination(terminalStation);
-        state.destEn = auto.destEn;
-        state.destCjk = auto.destCjk;
+      if (updateDest) {
+        state.destThroughBadge = destThroughBadge;
+        if (terminalStation && (terminalStation.en || terminalStation.cjk)) {
+          const auto = formatAutoDestination(terminalStation);
+          state.destEn = auto.destEn;
+          state.destCjk = auto.destCjk;
+        }
       }
       // Update summary banner in Method 2 panel
       const sliceInfoEl = document.getElementById("routeWindowSliceInfo");
@@ -6709,7 +6769,7 @@
         base.lineCode = line.display_code || line.code || "";
         base.lineEn = line.name_en || line.code || "";
         base.lineCjk = line.name_alt || "";
-        base.stationInputMode = "route";
+        base.stationInputMode = "lineList";
         base.assetLayout = "5";
         base.assetFormat = "png";
         base.arrowDir = "left";
@@ -6742,7 +6802,11 @@
             const splitId = keyToMainId[divKey] || (mainStations[0] ? mainStations[0].id : "m_1");
             const mergeKey = String(br.merge_station_key || "").toLowerCase();
             const mergeId = mergeKey && keyToMainId[mergeKey] ? keyToMainId[mergeKey] : "";
-            const brStations = br.stations
+            const rawBrStations = Array.isArray(br.stations) ? br.stations.slice() : [];
+            if (rawBrStations.length > 1 && String(rawBrStations[rawBrStations.length - 1].station_key || "").toLowerCase() === divKey) {
+              rawBrStations.reverse();
+            }
+            const brStations = rawBrStations
               .filter(s => String(s.station_key || "").toLowerCase() !== divKey)
               .map((st, sIdx) => {
                 const sk = String(st.station_key || st.name_en || "").toLowerCase();
@@ -6798,10 +6862,18 @@
               id: th.id || `th_${tIdx + 1}`,
               enabled: thStations.length > 0,
               splitId,
+              attachEnd: th.attachEnd || (splitId === (mainStations[0] ? mainStations[0].id : "m_1") ? "start" : "end"),
               mode: "mainList",
               color: partner.color || "#00a84d",
-              en: partner.name_en ? `Through: ${partner.name_en}` : "Through Service",
-              cjk: partner.name_alt ? `直通 ${partner.name_alt}` : "直通運轉",
+              en: partner.name_en || "Through Service",
+              cjk: partner.name_alt || "直通運轉",
+              partnerIsIsr: Boolean(partner.is_isr),
+              partnerCode: partner.display_code || partner.code || "",
+              partnerEn: partner.name_en || "",
+              partnerCjk: partner.name_alt || "",
+              partnerColor: partner.color || "#2D2F8F",
+              partnerFgColor: partner.fg_color || getLuminanceTextColor(partner.color || "#2D2F8F"),
+              showDestThroughBadge: !partner.is_isr && String(line.code || "").toUpperCase() === "O5",
               stations: thStations
             };
           })
@@ -6906,12 +6978,14 @@
 
           // 2. Destinations (Dest_F.png, Dest_B.png -> 2-tile Dest chunk)
           if (state.routeMaster && state.routeMaster.mainStations && state.routeMaster.mainStations.length > 0) {
-            for (const [dirStr, fname] of [["forward", "Dest_F.png"], ["backward", "Dest_B.png"]]) {
+            const firstId = state.routeMaster.mainStations[0].id;
+            const lastId = state.routeMaster.mainStations[state.routeMaster.mainStations.length - 1].id;
+            for (const [dirStr, fname, stId] of [["forward", "Dest_F.png", firstId], ["backward", "Dest_B.png", lastId]]) {
               Object.assign(state, JSON.parse(JSON.stringify(originalState)));
               state.arrowDir = "left";
               state._lastEffectiveDir = "left";
               state.routeMaster.direction = dirStr;
-              state.routeMaster.currentStationId = state.routeMaster.mainStations[0].id;
+              state.routeMaster.currentStationId = stId;
               applyRouteMasterToSign(true, true);
               const svg = generateCustomChunkSvg(state, 2, 2, true);
               await renderSvgChunk(svg, {
