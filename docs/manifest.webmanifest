@@ -1,0 +1,19 @@
+{
+  "name": "ISR Transit Control & Sign Studio",
+  "short_name": "ISR Control",
+  "description": "Mobile & cloud control dashboard for Ishiyodo Railway (ISR) 5-Chunk PNG signs, Redstone SQL sync, and GitHub links.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0a0c12",
+  "theme_color": "#0a0c12",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

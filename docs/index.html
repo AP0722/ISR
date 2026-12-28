@@ -1,0 +1,1791 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0a0c12" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="ISR Control" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="icon.svg" />
+  <link rel="apple-touch-icon" href="icon.svg" />
+  <title>ISR Transit Control &amp; Sign Studio Dashboard</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+HK:wght@400;500;700&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Inter', 'Noto Sans HK', system-ui, sans-serif;
+      background: #0a0c12;
+      color: #e5e7eb;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .safe-pb { padding-bottom: max(0.5rem, env(safe-area-inset-bottom)); }
+    .safe-pt { padding-top: env(safe-area-inset-top); }
+    .font-mono-code { font-family: 'JetBrains Mono', ui-monospace, monospace; }
+    ::-webkit-scrollbar { width: 7px; height: 7px; }
+    ::-webkit-scrollbar-track { background: #0f121a; }
+    ::-webkit-scrollbar-thumb { background: #262c3d; border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #384159; }
+    .chunk-grid-overlay {
+      pointer-events: none;
+      position: absolute;
+      inset: 0;
+      display: grid;
+    }
+    .chunk-grid-overlay > div {
+      border-right: 1px dashed rgba(250, 204, 21, 0.55);
+      position: relative;
+    }
+    .chunk-grid-overlay > div:last-child { border-right: none; }
+    .chunk-grid-overlay span {
+      position: absolute;
+      top: 4px;
+      left: 6px;
+      font-size: 10px;
+      font-weight: 700;
+      background: rgba(10, 12, 18, 0.82);
+      color: #fde047;
+      padding: 1px 6px;
+      border-radius: 4px;
+      border: 1px solid rgba(250, 204, 21, 0.35);
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+  <!-- Hidden same-origin SignGen.html engine iframe -->
+  <iframe id="signGenEngineFrame" src="SignGen.html" class="hidden" aria-hidden="true"></iframe>
+
+  <!-- Toast Container -->
+  <div id="toastWrap" class="fixed bottom-20 md:bottom-5 right-3 sm:right-5 left-3 sm:left-auto z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- Cloud Admin Key Modal (for Phone / GitHub Pages Cloud Mode) -->
+  <div id="cloudKeyModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-3 sm:p-4">
+    <div class="w-full max-w-md bg-[#111520] border border-white/[0.12] rounded-2xl p-5 space-y-4 shadow-2xl">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 class="text-sm font-bold text-white">☁ Cloud Admin Key</h3>
+          <p class="text-[11px] text-gray-400 mt-0.5">Unlock phone/cloud sync without running your PC</p>
+        </div>
+        <button id="btnCloseCloudModal" type="button" class="w-8 h-8 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-gray-300 text-sm">✕</button>
+      </div>
+      <div class="text-xs text-gray-300 bg-[#0a0d14] border border-white/[0.06] rounded-xl p-3 space-y-1.5">
+        <p>Enter your <code class="font-mono-code text-sky-300">ISR_ADMIN_TOKEN</code> (from your PC's <code class="font-mono-code">.env</code>). It is saved <strong>only</strong> in this device's browser storage and sent directly to Supabase over HTTPS.</p>
+      </div>
+      <div>
+        <label class="block text-[10px] font-semibold uppercase tracking-wider text-gray-400 mb-1.5">ISR Admin Token</label>
+        <input id="inpCloudAdminToken" type="password" autocomplete="off" placeholder="Paste ISR_ADMIN_TOKEN..."
+               class="w-full px-3.5 py-2.5 rounded-xl bg-[#0a0d14] border border-white/[0.12] text-xs font-mono-code text-white placeholder-gray-500 focus:outline-none focus:border-indigo-500" />
+      </div>
+      <div id="cloudModalStatus" class="hidden text-xs rounded-xl p-2.5"></div>
+      <div class="flex items-center gap-2 pt-1">
+        <button id="btnSaveCloudKey" type="button" class="flex-1 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-bold text-white transition">
+          Verify &amp; Unlock Cloud Sync
+        </button>
+        <button id="btnClearCloudKey" type="button" class="px-3.5 py-2.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-xs font-semibold text-rose-300 transition">
+          Lock
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Top Header -->
+  <header class="sticky top-0 z-30 bg-[#0d1018]/95 backdrop-blur border-b border-white/[0.08] safe-pt">
+    <div class="max-w-[1600px] mx-auto px-3 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-4">
+      <div class="flex items-center gap-2.5 sm:gap-3 min-w-0">
+        <div class="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-br from-indigo-500 via-sky-500 to-emerald-400 flex items-center justify-center font-extrabold text-xs sm:text-sm text-white shadow-lg shadow-indigo-500/20 shrink-0">
+          ISR
+        </div>
+        <div class="min-w-0">
+          <h1 class="text-xs sm:text-base font-bold text-white tracking-tight truncate">ISR Transit Control</h1>
+          <div class="flex items-center gap-1.5 sm:gap-2 text-[10px] sm:text-[11px] text-gray-400 truncate">
+            <span id="pillSupabase" class="inline-flex items-center gap-1">
+              <span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+              <span>Connecting...</span>
+            </span>
+            <span class="text-gray-600">·</span>
+            <button id="pillBackend" type="button" class="inline-flex items-center gap-1 hover:underline text-left truncate">
+              <span class="w-2 h-2 rounded-full bg-gray-500"></span>
+              <span>Checking mode...</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Primary Tabs (Desktop) -->
+      <nav class="hidden md:flex items-center bg-[#141824] p-1 rounded-xl border border-white/[0.07]">
+        <button data-tab="studio" class="tab-btn px-3.5 py-1.5 rounded-lg text-xs font-semibold transition bg-indigo-600 text-white">
+          Sign UI Studio &amp; Links
+        </button>
+        <button data-tab="sync" class="tab-btn px-3.5 py-1.5 rounded-lg text-xs font-semibold transition text-gray-400 hover:text-white">
+          Sync &amp; Cloud Control
+          <span id="navPendingBadge" class="hidden ml-1.5 px-1.5 py-0.5 text-[10px] rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">0</span>
+        </button>
+        <button data-tab="network" class="tab-btn px-3.5 py-1.5 rounded-lg text-xs font-semibold transition text-gray-400 hover:text-white">
+          ISR Network Explorer
+        </button>
+      </nav>
+
+      <!-- External Shortcuts -->
+      <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <button id="btnCloudKeyOpen" type="button" class="px-2.5 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-[11px] sm:text-xs font-semibold text-amber-300 transition">
+          🔑 Key
+        </button>
+        <button id="btnRefreshDb" type="button" class="px-2.5 py-1.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-[11px] sm:text-xs font-medium text-gray-200 transition" title="Refresh Supabase">
+          ↻<span class="hidden sm:inline"> Refresh</span>
+        </button>
+        <a href="SignGen.html" target="_blank" class="hidden sm:inline-flex px-2.5 py-1.5 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/30 border border-indigo-500/30 text-xs font-semibold text-indigo-300 transition">
+          SignGen ↗
+        </a>
+        <a href="https://github.com/AP0722/ISR" target="_blank" class="hidden lg:inline-flex px-2.5 py-1.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-xs font-medium text-gray-300 transition">
+          AP0722/ISR ↗
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main class="flex-1 max-w-[1600px] w-full mx-auto px-3 sm:px-6 py-4 sm:py-5 pb-24 md:pb-6">
+
+    <!-- =================================================================== -->
+    <!-- TAB 1: SIGN UI GENERATOR STUDIO & GITHUB LINKS                      -->
+    <!-- =================================================================== -->
+    <section id="tab-studio" class="tab-panel grid grid-cols-1 lg:grid-cols-12 gap-5">
+      <!-- Left Sidebar: ISR Line Picker -->
+      <!-- Left Sidebar: ISR Line Picker (Desktop) -->
+      <aside class="hidden lg:flex lg:col-span-3 bg-[#111520] border border-white/[0.07] rounded-2xl p-4 flex-col max-h-[calc(100vh-120px)]">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="text-xs font-bold uppercase tracking-wider text-gray-400">ISR Lines</h2>
+          <span id="lblLineCounter" class="text-[11px] font-mono-code text-gray-500">0 lines</span>
+        </div>
+
+        <input id="inpLineSearch" type="text" placeholder="Search line code or name..."
+               class="w-full px-3 py-2 rounded-xl bg-[#0a0d14] border border-white/[0.08] text-xs text-white placeholder-gray-500 focus:outline-none focus:border-indigo-500 mb-2.5" />
+
+        <div class="flex items-center gap-1.5 mb-3">
+          <button id="btnFilterActive" type="button" class="flex-1 py-1.5 rounded-lg text-[11px] font-semibold bg-indigo-600/25 text-indigo-300 border border-indigo-500/40">
+            Active (w/ Stops)
+          </button>
+          <button id="btnFilterAllIsr" type="button" class="flex-1 py-1.5 rounded-lg text-[11px] font-semibold bg-white/[0.04] text-gray-400 border border-white/[0.06] hover:text-white">
+            All ISR
+          </button>
+        </div>
+
+        <div id="lineListContainer" class="flex-1 overflow-y-auto space-y-1.5 pr-1"></div>
+      </aside>
+
+      <!-- Right Studio Workspace -->
+      <div class="lg:col-span-9 space-y-4 sm:space-y-5">
+        <!-- Mobile Quick Line Selector (shown on phone/tablet < 1024px) -->
+        <div class="lg:hidden bg-[#111520] border border-white/[0.07] rounded-2xl p-3 flex items-center gap-2">
+          <label for="selMobileLine" class="text-[11px] font-bold uppercase tracking-wider text-gray-400 shrink-0">Line</label>
+          <select id="selMobileLine" class="flex-1 min-w-0 px-3 py-2.5 rounded-xl bg-[#0a0d14] border border-white/[0.12] text-xs font-semibold text-white focus:outline-none focus:border-indigo-500"></select>
+        </div>
+
+        <!-- Controls & Live Preview Card -->
+        <div class="bg-[#111520] border border-white/[0.07] rounded-2xl p-3.5 sm:p-5 space-y-3.5 sm:space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+              <div id="studioLineBadge" class="w-10 h-10 rounded-full flex items-center justify-center font-extrabold text-sm shadow-md border border-white/10" style="background:#5556ae;color:#ffffff">
+                --
+              </div>
+              <div>
+                <div class="flex items-center gap-2 flex-wrap">
+                  <h2 id="studioLineTitle" class="text-base font-bold text-white">Select an ISR Line</h2>
+                  <span id="studioLineCodePill" class="px-2 py-0.5 rounded-md text-[11px] font-mono-code bg-white/[0.06] text-gray-300">--</span>
+                  <span id="studioFolderPill" class="px-2 py-0.5 rounded-md text-[11px] font-mono-code bg-sky-500/15 text-sky-300 border border-sky-500/25">AP0722/ISR/--</span>
+                </div>
+                <p id="studioLineSubtitle" class="text-xs text-gray-400 mt-0.5">Synced live from Supabase · 5-Chunk PNG Standard</p>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+              <label class="inline-flex items-center gap-1.5 text-xs text-gray-300 bg-[#0a0d14] border border-white/[0.08] rounded-lg px-2.5 py-1.5 cursor-pointer select-none">
+                <input id="chkShow5ChunkGrid" type="checkbox" checked class="rounded bg-gray-900 border-gray-700 text-amber-500 focus:ring-0" />
+                <span>5-Chunk Guides</span>
+              </label>
+              <button id="btnSyncSelectedLine" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white transition disabled:opacity-40">
+                ⚡ Generate &amp; Upload Line
+              </button>
+            </div>
+          </div>
+
+          <!-- Sign Selector Controls -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-12 gap-3 bg-[#0a0d14] border border-white/[0.06] rounded-xl p-3.5">
+            <div class="xl:col-span-5">
+              <label class="block text-[10px] font-semibold uppercase tracking-wider text-gray-400 mb-1">Station</label>
+              <select id="selStudioStation" class="w-full px-3 py-2 rounded-lg bg-[#141926] border border-white/[0.1] text-xs text-white focus:outline-none focus:border-indigo-500"></select>
+            </div>
+
+            <div class="xl:col-span-3">
+              <label class="block text-[10px] font-semibold uppercase tracking-wider text-gray-400 mb-1">Direction</label>
+              <div class="grid grid-cols-2 gap-1.5">
+                <button id="btnDirF" type="button" class="py-2 rounded-lg text-xs font-semibold bg-indigo-600 text-white transition">Forward (F)</button>
+                <button id="btnDirB" type="button" class="py-2 rounded-lg text-xs font-semibold bg-[#141926] text-gray-400 hover:text-white border border-white/[0.08] transition">Backward (B)</button>
+              </div>
+            </div>
+
+            <div class="xl:col-span-2">
+              <label class="block text-[10px] font-semibold uppercase tracking-wider text-gray-400 mb-1">Arrow Side</label>
+              <div class="grid grid-cols-2 gap-1.5">
+                <button id="btnArrowL" type="button" class="py-2 rounded-lg text-xs font-semibold bg-indigo-600 text-white transition">← Left</button>
+                <button id="btnArrowR" type="button" class="py-2 rounded-lg text-xs font-semibold bg-[#141926] text-gray-400 hover:text-white border border-white/[0.08] transition">Right →</button>
+              </div>
+            </div>
+
+            <div class="xl:col-span-2">
+              <label class="block text-[10px] font-semibold uppercase tracking-wider text-gray-400 mb-1">Platform #</label>
+              <select id="selStudioPlatform" class="w-full px-3 py-2 rounded-lg bg-[#141926] border border-white/[0.1] text-xs text-white focus:outline-none focus:border-indigo-500"></select>
+            </div>
+          </div>
+
+          <!-- Station Interchanges Info Strip -->
+          <div id="studioInterchangesStrip" class="flex flex-wrap items-center gap-1.5 text-xs"></div>
+
+          <!-- Live Rendered Full Sign Preview (horizontally swipeable on narrow phones) -->
+          <div class="relative rounded-xl overflow-hidden bg-[#18181b] border border-white/[0.1] shadow-2xl">
+            <div id="previewLoadingMask" class="hidden absolute inset-0 z-20 bg-[#0a0c12]/75 backdrop-blur-xs flex items-center justify-center text-xs font-semibold text-indigo-300">
+              Rendering pixel-exact sign from SignGen engine...
+            </div>
+            <div class="overflow-x-auto">
+              <div class="relative w-full min-w-[680px] sm:min-w-0 aspect-[9/1] bg-[#282828] flex items-center justify-center overflow-hidden">
+                <img id="imgFullSignPreview" alt="Live ISR Sign Preview" class="w-full h-full object-contain block select-none" />
+                <div id="chunkGuideOverlay" class="chunk-grid-overlay"></div>
+              </div>
+            </div>
+          </div>
+          <p class="sm:hidden text-[10px] text-gray-500 text-center -mt-2">← Swipe sign left/right to inspect all 5 chunks →</p>
+
+          <!-- Primary Copy & Export Action Bar -->
+          <div class="flex flex-wrap items-center justify-between gap-2.5 pt-1">
+            <div class="flex flex-wrap items-center gap-2">
+              <button id="btnCopySignPng" type="button" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white shadow-lg shadow-indigo-600/20 transition">
+                📋 Copy Sign PNG
+              </button>
+              <button id="btnDownloadSignPng" type="button" class="px-3 py-2 rounded-xl text-xs font-semibold bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.08] text-gray-200 transition">
+                ⬇ Download Full PNG
+              </button>
+              <button id="btnDownload5ChunkZip" type="button" class="px-3 py-2 rounded-xl text-xs font-semibold bg-amber-600/20 hover:bg-amber-600/30 border border-amber-500/35 text-amber-300 transition">
+                📦 Export All Line 5-Chunk PNGs (ZIP)
+              </button>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <button id="btnCopyAll5Links" type="button" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-sky-600 hover:bg-sky-500 text-white shadow-lg shadow-sky-600/20 transition">
+                🔗 Copy All 5 GitHub Links
+              </button>
+              <button id="btnCopyEmptyLink" type="button" class="px-3 py-2 rounded-xl text-xs font-semibold bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.08] text-gray-300 transition">
+                Copy Empty.png Link
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 5-Chunk GitHub Links Cards -->
+        <div class="bg-[#111520] border border-white/[0.07] rounded-2xl p-5 space-y-3.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="text-xs font-bold uppercase tracking-wider text-gray-300">Current Sign · 5 Chunks (PNG) &amp; GitHub Raw Links</h3>
+              <p class="text-[11px] text-gray-500 mt-0.5">Exact left-to-right assembly order for ImageFrame / ISRSignRefresh (9 blocks = 1+1+2+2+3 or 3+2+2+1+1)</p>
+            </div>
+            <span id="lblChunkSyncSummary" class="text-[11px] font-mono-code text-gray-400"></span>
+          </div>
+
+          <div id="fiveChunksGrid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-3"></div>
+        </div>
+
+        <!-- All Line GitHub Assets Directory -->
+        <div class="bg-[#111520] border border-white/[0.07] rounded-2xl p-5 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 class="text-xs font-bold uppercase tracking-wider text-gray-300">All GitHub Links for This Line</h3>
+              <p id="lblAllAssetsSub" class="text-[11px] text-gray-500 mt-0.5">Indexed from AP0722/ISR &amp; Supabase sign_assets</p>
+            </div>
+            <div class="flex items-center gap-2">
+              <input id="inpAssetFilter" type="text" placeholder="Filter filename (e.g. Map, Number, Dest)..."
+                     class="px-3 py-1.5 rounded-lg bg-[#0a0d14] border border-white/[0.08] text-xs text-white placeholder-gray-500 focus:outline-none focus:border-indigo-500 w-60" />
+              <button id="btnCopyAllLineLinks" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.08] text-gray-200 transition">
+                Copy Filtered Links
+              </button>
+            </div>
+          </div>
+
+          <div class="overflow-x-auto max-h-[360px] overflow-y-auto border border-white/[0.06] rounded-xl">
+            <table class="w-full text-left text-xs">
+              <thead class="sticky top-0 bg-[#151a28] text-[10px] uppercase tracking-wider text-gray-400 border-b border-white/[0.06]">
+                <tr>
+                  <th class="px-3 py-2.5">Type</th>
+                  <th class="px-3 py-2.5">Filename</th>
+                  <th class="px-3 py-2.5">GitHub Raw URL</th>
+                  <th class="px-3 py-2.5 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="allAssetsTableBody" class="divide-y divide-white/[0.05]"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- TAB 2: MANUAL SYNC & AUTO-GENERATION TRIGGER CONTROL                -->
+    <!-- =================================================================== -->
+    <section id="tab-sync" class="tab-panel hidden space-y-5">
+      <!-- KPI Cards -->
+      <div class="grid grid-cols-2 lg:grid-cols-5 gap-3.5">
+        <div class="bg-[#111520] border border-white/[0.07] rounded-2xl p-4">
+          <div class="text-[11px] font-semibold text-gray-400">ISR Lines (Active)</div>
+          <div id="kpiIsrLines" class="text-2xl font-extrabold text-white mt-1">--</div>
+          <div id="kpiTotalLines" class="text-[11px] text-gray-500 mt-0.5">-- total server lines</div>
+        </div>
+        <div class="bg-[#111520] border border-white/[0.07] rounded-2xl p-4">
+          <div class="text-[11px] font-semibold text-gray-400">Stations Tracked</div>
+          <div id="kpiStations" class="text-2xl font-extrabold text-sky-400 mt-1">--</div>
+          <div class="text-[11px] text-gray-500 mt-0.5">Full interchange graph</div>
+        </div>
+        <div class="bg-[#111520] border border-white/[0.07] rounded-2xl p-4">
+          <div class="text-[11px] font-semibold text-gray-400">GitHub 5-Chunk PNGs</div>
+          <div id="kpiAssets" class="text-2xl font-extrabold text-emerald-400 mt-1">--</div>
+          <div class="text-[11px] text-gray-500 mt-0.5">AP0722/ISR (main)</div>
+        </div>
+        <div class="bg-[#111520] border border-white/[0.07] rounded-2xl p-4">
+          <div class="text-[11px] font-semibold text-gray-400">Pending DB Rebuilds</div>
+          <div id="kpiPending" class="text-2xl font-extrabold text-amber-400 mt-1">0</div>
+          <div class="text-[11px] text-gray-500 mt-0.5">Auto-queued on DB change</div>
+        </div>
+        <div class="col-span-2 lg:col-span-1 bg-[#111520] border border-white/[0.07] rounded-2xl p-4 flex flex-col justify-between">
+          <div class="flex items-center justify-between gap-2">
+            <span id="watcherCardTitle" class="text-[11px] font-semibold text-gray-400">Auto-Scanner</span>
+            <span id="watcherStatusPill" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-gray-800 text-gray-400">OFF</span>
+          </div>
+          <div id="watcherCloudSub" class="hidden text-[10px] text-emerald-300/80 mt-1">Silent 2-min pg_cron active 24/7 (zero spam)</div>
+          <button id="btnToggleWatcher" type="button" class="mt-2 w-full py-2 rounded-lg text-xs font-semibold bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-white transition">
+            Enable Auto-Watcher
+          </button>
+        </div>
+      </div>
+
+      <!-- Cloud Mode Setup / Status Banner -->
+      <div id="offlineBackendBanner" class="hidden bg-indigo-500/10 border border-indigo-500/30 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+        <div id="cloudBannerText" class="text-xs text-indigo-100">
+          <strong class="font-bold">☁ Cloud &amp; Mobile Control Mode:</strong> Unlock with your <code class="font-mono-code bg-black/40 px-1.5 py-0.5 rounded">ISR_ADMIN_TOKEN</code> to scan Redstone SQL and trigger GitHub sign builds right from your phone — no PC needed.
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="btnBannerUnlock" type="button" class="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-bold text-white transition">
+            🔑 Unlock Cloud Sync
+          </button>
+          <a href="https://github.com/AP0722/ISR/actions/workflows/sync-isr-signs.yml" target="_blank" class="px-3 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-xs font-semibold text-gray-200">
+            GitHub Actions ↗
+          </a>
+        </div>
+      </div>
+
+      <!-- Missing GITHUB_DISPATCH_TOKEN hint (shown only if cloud unlocked but dispatch secret missing) -->
+      <div id="missingDispatchBanner" class="hidden bg-amber-500/10 border border-amber-500/30 rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3">
+        <div class="text-xs text-amber-200">
+          <strong class="font-bold">Optional 1-time setup for 1-tap phone builds:</strong> Add a GitHub Fine-Grained Token (<code class="font-mono-code">AP0722/ISR</code> Actions + Contents R/W) as <code class="font-mono-code">GITHUB_DISPATCH_TOKEN</code> in Supabase Secrets. Redstone SQL scanning works already!
+        </div>
+        <div class="flex items-center gap-2">
+          <a href="https://supabase.com/dashboard/project/mkyqzgfpqebjmmqvdfmk/functions/secrets" target="_blank" class="px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-xs font-semibold text-amber-200">
+            Supabase Secrets ↗
+          </a>
+          <a href="https://github.com/AP0722/ISR/actions/workflows/sync-isr-signs.yml" target="_blank" class="px-3 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-xs font-semibold text-gray-200">
+            Manual Run ↗
+          </a>
+        </div>
+      </div>
+
+      <!-- Manual Sync Controls & Console -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div class="lg:col-span-5 bg-[#111520] border border-white/[0.07] rounded-2xl p-5 space-y-3.5">
+          <h2 class="text-xs font-bold uppercase tracking-wider text-gray-300">Manual Sync Actions</h2>
+
+          <button id="btnSyncExaroton" type="button" class="w-full p-3.5 rounded-xl bg-sky-600/15 hover:bg-sky-600/25 border border-sky-500/35 text-left transition group">
+            <div class="flex items-center justify-between">
+              <span class="text-sm font-bold text-sky-300">1. Scan Exaroton Server → Supabase</span>
+              <span class="text-xs text-sky-400 group-hover:translate-x-0.5 transition">Run →</span>
+            </div>
+            <p class="text-[11px] text-gray-400 mt-1">Pulls latest <code class="font-mono-code">Redstone/transit.yml</code> &amp; <code class="font-mono-code">platforms.yml</code> from <code class="font-mono-code">cr_server_chl.exaroton.me</code> and syncs changed ISR lines.</p>
+          </button>
+
+          <button id="btnGenerateChanged" type="button" class="w-full p-3.5 rounded-xl bg-emerald-600/15 hover:bg-emerald-600/25 border border-emerald-500/35 text-left transition group">
+            <div class="flex items-center justify-between">
+              <span class="text-sm font-bold text-emerald-300">2. Generate &amp; Upload Changed 5-Chunk PNGs → GitHub</span>
+              <span class="text-xs text-emerald-400 group-hover:translate-x-0.5 transition">Run →</span>
+            </div>
+            <p class="text-[11px] text-gray-400 mt-1">Renders ONLY changed/queued ISR lines (5 Chunks, PNG ONLY) and commits atomically to <code class="font-mono-code">AP0722/ISR</code> (auto-refreshes in-game via ISRSignRefresh).</p>
+          </button>
+
+          <button id="btnFullSync" type="button" class="w-full p-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-left transition shadow-lg shadow-indigo-600/20 group">
+            <div class="flex items-center justify-between">
+              <span class="text-sm font-bold text-white">⚡ Full End-to-End Sync (Exaroton → Supabase → GitHub)</span>
+              <span class="text-xs text-indigo-100 group-hover:translate-x-0.5 transition">Run All →</span>
+            </div>
+            <p class="text-[11px] text-indigo-100/80 mt-1">Scans Minecraft server for transit edits, updates Supabase, renders all affected 5-Chunk PNGs, and uploads changed images.</p>
+          </button>
+
+          <div class="grid grid-cols-2 gap-2.5 pt-1">
+            <button id="btnGenerateAllLines" type="button" class="px-3 py-2.5 rounded-xl bg-amber-600/15 hover:bg-amber-600/25 border border-amber-500/35 text-xs font-semibold text-amber-300 transition">
+              Rebuild ALL Active Lines
+            </button>
+            <button id="btnTriggerGhActions" type="button" class="px-3 py-2.5 rounded-xl bg-purple-600/15 hover:bg-purple-600/25 border border-purple-500/35 text-xs font-semibold text-purple-300 transition">
+              ☁ Trigger GitHub Actions
+            </button>
+            <button id="btnSyncLocalImages" type="button" class="col-span-2 px-3 py-2.5 rounded-xl bg-teal-600/15 hover:bg-teal-600/25 border border-teal-500/35 text-xs font-semibold text-teal-300 transition">
+              📁 Sync &amp; Overwrite Local image/ Folder (Mirror GitHub)
+            </button>
+          </div>
+        </div>
+
+        <!-- Live Job Console -->
+        <div class="lg:col-span-7 bg-[#111520] border border-white/[0.07] rounded-2xl p-5 flex flex-col">
+          <div class="flex items-center justify-between mb-3">
+            <div class="flex items-center gap-2">
+              <h2 class="text-xs font-bold uppercase tracking-wider text-gray-300">Live Sync Console</h2>
+              <span id="jobRunningPill" class="hidden px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 animate-pulse">RUNNING</span>
+            </div>
+            <span id="jobLastResult" class="text-[11px] font-mono-code text-gray-500">Idle</span>
+          </div>
+          <pre id="liveConsolePre" class="flex-1 min-h-[240px] max-h-[340px] overflow-y-auto rounded-xl bg-[#07090f] border border-white/[0.06] p-3.5 text-[11px] font-mono-code text-emerald-300/90 whitespace-pre-wrap leading-relaxed">Ready. Click any sync action on the left to start.</pre>
+        </div>
+      </div>
+
+      <!-- Live Cloud GitHub Actions Runs -->
+      <div class="bg-[#111520] border border-white/[0.07] rounded-2xl p-4 sm:p-5 space-y-3">
+        <div class="flex items-center justify-between gap-2">
+          <div>
+            <h3 class="text-xs font-bold uppercase tracking-wider text-gray-300">☁ Recent Cloud Sign Builds (GitHub Actions)</h3>
+            <p class="text-[11px] text-gray-500 mt-0.5">Live build status on AP0722/ISR (works 24/7 with your PC off)</p>
+          </div>
+          <button id="btnRefreshGhRuns" type="button" class="px-2.5 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-[11px] font-semibold text-gray-200">
+            ↻ Refresh Runs
+          </button>
+        </div>
+        <div id="ghRunsContainer" class="space-y-2 text-xs">
+          <div class="text-gray-500">Loading recent GitHub Actions builds...</div>
+        </div>
+      </div>
+
+      <!-- Per-Line Sync Table -->
+      <div class="bg-[#111520] border border-white/[0.07] rounded-2xl p-5 space-y-3">
+        <div class="flex items-center justify-between">
+          <h3 class="text-xs font-bold uppercase tracking-wider text-gray-300">ISR Lines Sync Matrix</h3>
+          <span class="text-[11px] text-gray-500">Sync individual lines or inspect GitHub upload status</span>
+        </div>
+        <div class="overflow-x-auto border border-white/[0.06] rounded-xl">
+          <table class="w-full text-left text-xs">
+            <thead class="bg-[#151a28] text-[10px] uppercase tracking-wider text-gray-400 border-b border-white/[0.06]">
+              <tr>
+                <th class="px-3 py-2.5">Line</th>
+                <th class="px-3 py-2.5">GitHub Folder</th>
+                <th class="px-3 py-2.5">Stops</th>
+                <th class="px-3 py-2.5">GitHub PNGs</th>
+                <th class="px-3 py-2.5">Status</th>
+                <th class="px-3 py-2.5">Last Generated</th>
+                <th class="px-3 py-2.5 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="syncMatrixBody" class="divide-y divide-white/[0.05]"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Recent Sync Logs -->
+      <div class="bg-[#111520] border border-white/[0.07] rounded-2xl p-5 space-y-3">
+        <h3 class="text-xs font-bold uppercase tracking-wider text-gray-300">Recent Supabase Sync Logs</h3>
+        <div class="overflow-x-auto border border-white/[0.06] rounded-xl">
+          <table class="w-full text-left text-xs">
+            <thead class="bg-[#151a28] text-[10px] uppercase tracking-wider text-gray-400 border-b border-white/[0.06]">
+              <tr>
+                <th class="px-3 py-2">Time</th>
+                <th class="px-3 py-2">Type</th>
+                <th class="px-3 py-2">Source</th>
+                <th class="px-3 py-2">Status</th>
+                <th class="px-3 py-2">Files</th>
+                <th class="px-3 py-2">Message</th>
+              </tr>
+            </thead>
+            <tbody id="syncLogsBody" class="divide-y divide-white/[0.05]"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- TAB 3: ISR NETWORK EXPLORER (BRANCHES, THROUGHS, PLATFORMS)         -->
+    <!-- =================================================================== -->
+    <section id="tab-network" class="tab-panel hidden space-y-5">
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <div class="bg-[#111520] border border-white/[0.07] rounded-2xl p-5 space-y-3">
+          <h3 class="text-xs font-bold uppercase tracking-wider text-gray-300">Branches (Redstone)</h3>
+          <div id="networkBranchesList" class="space-y-2.5"></div>
+        </div>
+        <div class="bg-[#111520] border border-white/[0.07] rounded-2xl p-5 space-y-3">
+          <h3 class="text-xs font-bold uppercase tracking-wider text-gray-300">Through Services (Redstone)</h3>
+          <div id="networkThroughsList" class="space-y-2.5"></div>
+        </div>
+      </div>
+      <div class="bg-[#111520] border border-white/[0.07] rounded-2xl p-5 space-y-3">
+        <h3 class="text-xs font-bold uppercase tracking-wider text-gray-300">In-Game Registered Platforms (Redstone platforms.yml)</h3>
+        <div class="overflow-x-auto border border-white/[0.06] rounded-xl">
+          <table class="w-full text-left text-xs">
+            <thead class="bg-[#151a28] text-[10px] uppercase tracking-wider text-gray-400 border-b border-white/[0.06]">
+              <tr>
+                <th class="px-3 py-2">Line</th>
+                <th class="px-3 py-2">Station</th>
+                <th class="px-3 py-2">Plat #</th>
+                <th class="px-3 py-2">Direction</th>
+                <th class="px-3 py-2">Facing / Door</th>
+                <th class="px-3 py-2">World &amp; Coordinates</th>
+              </tr>
+            </thead>
+            <tbody id="networkPlatformsBody" class="divide-y divide-white/[0.05]"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Mobile Sticky Bottom Navigation Bar -->
+  <nav class="md:hidden fixed bottom-0 inset-x-0 z-40 bg-[#0d1018]/95 backdrop-blur border-t border-white/[0.1] px-2 pt-1.5 safe-pb">
+    <div class="grid grid-cols-3 gap-1.5">
+      <button data-tab="studio" class="tab-btn py-2.5 rounded-xl text-xs font-bold bg-indigo-600 text-white transition flex items-center justify-center gap-1">
+        <span>🎨</span><span>Signs</span>
+      </button>
+      <button data-tab="sync" class="tab-btn py-2.5 rounded-xl text-xs font-bold text-gray-400 transition flex items-center justify-center gap-1 relative">
+        <span>☁</span><span>Sync</span>
+        <span id="mobileNavPendingBadge" class="hidden px-1.5 py-0.5 text-[9px] rounded-full bg-amber-500/25 text-amber-300 border border-amber-500/40">0</span>
+      </button>
+      <button data-tab="network" class="tab-btn py-2.5 rounded-xl text-xs font-bold text-gray-400 transition flex items-center justify-center gap-1">
+        <span>🗺</span><span>Network</span>
+      </button>
+    </div>
+  </nav>
+
+  <script>
+    const SUPABASE_URL = "https://mkyqzgfpqebjmmqvdfmk.supabase.co";
+    const SUPABASE_KEY = "sb_publishable_0TY9MLRf3I95NseW-EhJEg_EIFx3-Un";
+    const GITHUB_OWNER = "AP0722";
+    const GITHUB_REPO = "ISR";
+    const GITHUB_BRANCH = "main";
+
+    const app = {
+      db: null,
+      assetsByLine: {},
+      assetsByPath: {},
+      pendingByLine: new Set(),
+      syncLogs: [],
+      platforms: [],
+      filterActiveOnly: true,
+      selectedLineCode: null,
+      selectedStationId: null,
+      direction: "forward",
+      arrowDir: "left",
+      platformNum: 1,
+      engineReady: false,
+      localBackendAvailable: false,
+      cloudAdminToken: "",
+      cloudStatus: null,
+      cloudJobRunning: false,
+      cloudLogs: [],
+      lastFullPngBlob: null,
+      pollTimer: null,
+      ghRunsTimer: null,
+      wasRunningJob: false,
+      wasGhBuilding: false,
+      currentManifest: null,
+    };
+
+    const CLOUD_TOKEN_KEY = "isr_cloud_admin_token";
+
+    function appendCloudLog(msg) {
+      const ts = new Date().toTimeString().slice(0, 8);
+      app.cloudLogs.push(`[${ts}] ${msg}`);
+      if (app.cloudLogs.length > 120) app.cloudLogs = app.cloudLogs.slice(-120);
+      if (!app.localBackendAvailable) {
+        const pre = document.getElementById("liveConsolePre");
+        pre.textContent = app.cloudLogs.join("\n");
+        pre.scrollTop = pre.scrollHeight;
+      }
+    }
+
+    async function cloudApiPost(payload) {
+      if (!app.cloudAdminToken) {
+        openCloudKeyModal();
+        throw new Error("Enter your Cloud Admin Key first.");
+      }
+      const resp = await fetch(`${SUPABASE_URL}/functions/v1/isr-sync-api`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-isr-admin-token": app.cloudAdminToken,
+        },
+        body: JSON.stringify(payload),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (resp.status === 401) {
+        throw new Error("Invalid ISR Admin Token (401 Unauthorized).");
+      }
+      if (!resp.ok) {
+        throw new Error(data.error || data.message || `HTTP ${resp.status}`);
+      }
+      return data;
+    }
+
+    function openCloudKeyModal() {
+      const modal = document.getElementById("cloudKeyModal");
+      const inp = document.getElementById("inpCloudAdminToken");
+      const st = document.getElementById("cloudModalStatus");
+      inp.value = app.cloudAdminToken || "";
+      st.classList.add("hidden");
+      modal.classList.remove("hidden");
+      setTimeout(() => inp.focus(), 50);
+    }
+
+    function closeCloudKeyModal() {
+      document.getElementById("cloudKeyModal").classList.add("hidden");
+    }
+
+    async function verifyCloudKey(token, silent = false) {
+      const clean = (token || "").trim();
+      if (!clean) {
+        app.cloudAdminToken = "";
+        app.cloudStatus = null;
+        localStorage.removeItem(CLOUD_TOKEN_KEY);
+        updateModeUi();
+        return false;
+      }
+      const prev = app.cloudAdminToken;
+      app.cloudAdminToken = clean;
+      try {
+        const res = await cloudApiPost({ action: "cloud_status" });
+        app.cloudStatus = res;
+        localStorage.setItem(CLOUD_TOKEN_KEY, clean);
+        updateModeUi();
+        if (!silent) toast("Cloud Control unlocked! Sync works from phone/browser.", "success");
+        return true;
+      } catch (err) {
+        app.cloudAdminToken = prev;
+        app.cloudStatus = null;
+        if (!silent) toast(err.message, "error");
+        updateModeUi();
+        return false;
+      }
+    }
+
+    function updateModeUi() {
+      const pill = document.getElementById("pillBackend");
+      const banner = document.getElementById("offlineBackendBanner");
+      const missBanner = document.getElementById("missingDispatchBanner");
+      const keyBtn = document.getElementById("btnCloudKeyOpen");
+      const wTitle = document.getElementById("watcherCardTitle");
+      const wPill = document.getElementById("watcherStatusPill");
+      const wSub = document.getElementById("watcherCloudSub");
+      const wBtn = document.getElementById("btnToggleWatcher");
+      const localImgBtn = document.getElementById("btnSyncLocalImages");
+
+      if (app.localBackendAvailable) {
+        banner.classList.add("hidden");
+        missBanner.classList.add("hidden");
+        wTitle.textContent = "Local Auto-Watcher";
+        wSub.classList.add("hidden");
+        wBtn.classList.remove("hidden");
+        localImgBtn.classList.remove("opacity-50");
+        keyBtn.classList.add("hidden");
+        return;
+      }
+
+      // Cloud / Phone Mode (no local Python server)
+      keyBtn.classList.remove("hidden");
+      wTitle.textContent = "24/7 Cloud Scanner";
+      wPill.textContent = "2m SILENT";
+      wPill.className = "px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30";
+      wSub.classList.remove("hidden");
+      wBtn.classList.add("hidden");
+      localImgBtn.classList.add("opacity-50");
+
+      if (app.cloudAdminToken && app.cloudStatus?.ok) {
+        pill.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-400"></span><span class="text-emerald-300">☁ Cloud Ready</span>`;
+        keyBtn.textContent = "🔑 Unlocked";
+        keyBtn.className = "px-2.5 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-[11px] sm:text-xs font-semibold text-emerald-300 transition";
+        banner.classList.add("hidden");
+        if (app.cloudStatus.has_github_dispatch_token === false) {
+          missBanner.classList.remove("hidden");
+        } else {
+          missBanner.classList.add("hidden");
+        }
+      } else {
+        pill.innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-400"></span><span class="text-amber-300">☁ Cloud (Tap Key)</span>`;
+        keyBtn.textContent = "🔑 Unlock";
+        keyBtn.className = "px-2.5 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-[11px] sm:text-xs font-semibold text-amber-300 transition";
+        banner.classList.remove("hidden");
+        missBanner.classList.add("hidden");
+      }
+    }
+
+    async function refreshGhRuns() {
+      const box = document.getElementById("ghRunsContainer");
+      if (!box) return;
+      try {
+        const resp = await fetch(`https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/actions/runs?per_page=5`, {
+          headers: { Accept: "application/vnd.github+json" },
+        });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const data = await resp.json();
+        const runs = data.workflow_runs || [];
+        if (!runs.length) {
+          box.innerHTML = `<div class="text-gray-500">No GitHub Actions runs found yet.</div>`;
+          return;
+        }
+        let anyActive = false;
+        box.innerHTML = runs.map(r => {
+          const active = r.status === "queued" || r.status === "in_progress";
+          if (active) anyActive = true;
+          const badge = active
+            ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 animate-pulse">${escapeHtml(r.status.replace("_", " "))}</span>`
+            : r.conclusion === "success"
+            ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">success</span>`
+            : `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/20 text-rose-300 border border-rose-500/30">${escapeHtml(r.conclusion || r.status)}</span>`;
+          const dt = new Date(r.created_at).toLocaleString();
+          return `
+            <a href="${escapeHtml(r.html_url)}" target="_blank" class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#0a0d14] hover:bg-[#141926] border border-white/[0.06] transition">
+              <div class="min-w-0">
+                <div class="flex items-center gap-2">
+                  ${badge}
+                  <span class="font-semibold text-white truncate">${escapeHtml(r.name || "Sign Sync")}</span>
+                  <span class="text-[10px] font-mono-code text-gray-500">#${r.run_number}</span>
+                </div>
+                <div class="text-[10px] text-gray-400 mt-0.5">${escapeHtml(r.event)} · ${escapeHtml(dt)}</div>
+              </div>
+              <span class="text-[11px] text-sky-400 shrink-0">View ↗</span>
+            </a>
+          `;
+        }).join("");
+
+        if (anyActive) {
+          app.wasGhBuilding = true;
+          clearTimeout(app.ghRunsTimer);
+          app.ghRunsTimer = setTimeout(refreshGhRuns, 10000);
+        } else if (app.wasGhBuilding) {
+          app.wasGhBuilding = false;
+          toast("Cloud sign build finished! Refreshing Supabase...", "success");
+          refreshDatabase();
+        }
+      } catch (err) {
+        box.innerHTML = `<div class="text-gray-500">Could not load GitHub Actions status (${escapeHtml(err.message)}).</div>`;
+      }
+    }
+
+    // --- Toast helper ---
+    function toast(msg, kind = "info") {
+      const wrap = document.getElementById("toastWrap");
+      const el = document.createElement("div");
+      const colors = {
+        info: "bg-[#171c2b] border-indigo-500/40 text-indigo-100",
+        success: "bg-emerald-950/90 border-emerald-500/40 text-emerald-100",
+        error: "bg-rose-950/90 border-rose-500/40 text-rose-100",
+      };
+      el.className = `pointer-events-auto px-4 py-2.5 rounded-xl border text-xs font-medium shadow-xl backdrop-blur ${colors[kind] || colors.info}`;
+      el.textContent = msg;
+      wrap.appendChild(el);
+      setTimeout(() => { el.style.opacity = "0"; el.style.transition = "opacity 250ms"; setTimeout(() => el.remove(), 260); }, 3200);
+    }
+
+    async function copyText(text, label = "Copied to clipboard") {
+      try {
+        await navigator.clipboard.writeText(text);
+        toast(label, "success");
+      } catch {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        ta.remove();
+        toast(label, "success");
+      }
+    }
+
+    function escapeHtml(s) {
+      return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+
+    // --- Supabase REST fetch ---
+    async function sbGet(path) {
+      const resp = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
+        headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, Accept: "application/json" }
+      });
+      if (!resp.ok) throw new Error(`Supabase HTTP ${resp.status}`);
+      return await resp.json();
+    }
+
+    function base64ToBlob(b64, mime = "image/png") {
+      const bin = atob(b64);
+      const len = bin.length;
+      const bytes = new Uint8Array(len);
+      for (let i = 0; i < len; i++) bytes[i] = bin.charCodeAt(i);
+      return new Blob([bytes], { type: mime });
+    }
+
+    function buildLineBundleFromDb(db, lineCode) {
+      const line = db.allLinesMap[lineCode] || db.allLinesMap[String(lineCode).toLowerCase()];
+      if (!line) throw new Error(`Line not found in Supabase: ${lineCode}`);
+      const stops = db.stops
+        .filter(x => x.line_code === line.code)
+        .sort((a, b) => a.seq - b.seq)
+        .map(x => ({
+          seq: x.seq,
+          show_info: x.show_info,
+          custom_transfers: x.custom_transfers,
+          station: db.stationsMap[x.station_key] || { station_key: x.station_key, name_en: x.station_key, name_alt: "", line_codes: [line.code] }
+        }));
+      const branches = db.branches
+        .filter(b => b.line_code === line.code && b.enabled)
+        .map(b => ({
+          ...b,
+          stations: (b.station_keys || []).map(sk => db.stationsMap[sk] || { station_key: sk, name_en: sk, name_alt: "", line_codes: [line.code] })
+        }));
+      const curKeys = stops.map(s => s.station.station_key);
+      const throughs = db.throughs
+        .filter(t => t.enabled && (t.line_a === line.code || t.line_b === line.code))
+        .map(t => {
+          const isLineA = t.line_a === line.code;
+          const partnerCode = isLineA ? t.line_b : t.line_a;
+          const partnerLine = db.allLinesMap[partnerCode];
+          if (!partnerLine) return null;
+          const partnerStops = db.stops
+            .filter(x => x.line_code === partnerCode)
+            .sort((a, b) => a.seq - b.seq)
+            .map(x => db.stationsMap[x.station_key] || { station_key: x.station_key, name_en: x.station_key, name_alt: "", line_codes: [partnerCode] });
+          if (curKeys.length === 0 || partnerStops.length === 0) return null;
+          const partKeys = partnerStops.map(s => s.station_key);
+          const viaKey = (t.via_station_key || "").toLowerCase();
+          const curIdx = curKeys.indexOf(viaKey);
+          const partIdx = partKeys.indexOf(viaKey);
+          const isEnd = (idx, len) => idx === 0 || idx === len - 1;
+          if ((curIdx > 0 && curIdx < curKeys.length - 1) || (partIdx > 0 && partIdx < partKeys.length - 1)) return null;
+          if (!isEnd(curIdx, curKeys.length) && !isEnd(partIdx, partKeys.length)) return null;
+
+          const towardPartnerKey = ((isLineA ? t.toward_b_station_key : t.toward_a_station_key) || "").toLowerCase();
+          const notesLow = (t.notes || "").toLowerCase();
+          let reversePartner = false;
+          if (partIdx === partnerStops.length - 1) {
+            reversePartner = true;
+          } else if (partIdx === 0) {
+            reversePartner = false;
+          } else if (partKeys.length > 1 && notesLow.includes(partKeys[partKeys.length - 1]) && !notesLow.includes(partKeys[0])) {
+            reversePartner = true;
+          } else if (partKeys.length > 1 && notesLow.includes(partKeys[0]) && !notesLow.includes(partKeys[partKeys.length - 1])) {
+            reversePartner = false;
+          } else if (towardPartnerKey && partKeys.includes(towardPartnerKey)) {
+            reversePartner = partKeys.indexOf(towardPartnerKey) < (partKeys.length - 1) / 2;
+          }
+          const orderedPartner = reversePartner ? [...partnerStops].reverse() : partnerStops;
+          let attachEnd = "start";
+          if (curIdx === 0) attachEnd = "start";
+          else if (curIdx === curKeys.length - 1) attachEnd = "end";
+          else {
+            const towardSelfKey = ((isLineA ? t.toward_a_station_key : t.toward_b_station_key) || "").toLowerCase();
+            if (towardSelfKey && curKeys.includes(towardSelfKey)) {
+              attachEnd = curKeys.indexOf(towardSelfKey) >= (curKeys.length - 1) / 2 ? "start" : "end";
+            }
+          }
+          return { ...t, partnerLine, attachEnd, stations: orderedPartner };
+        })
+        .filter(Boolean);
+      return { line, stops, allLinesMap: db.allLinesMap, branches, throughs };
+    }
+
+    // Cross-origin-safe postMessage RPC client for SignGen.html iframe (works on BOTH file:// and http://)
+    const rpcPending = new Map();
+    let rpcCounter = 0;
+
+    window.addEventListener("message", (ev) => {
+      const msg = ev.data;
+      if (!msg) return;
+      if (msg.type === "ISR_ENGINE_READY") {
+        app.engineReady = true;
+        return;
+      }
+      if (msg.type === "ISR_ENGINE_RPC_RESULT" && msg.reqId && rpcPending.has(msg.reqId)) {
+        const { resolve, reject, timer } = rpcPending.get(msg.reqId);
+        clearTimeout(timer);
+        rpcPending.delete(msg.reqId);
+        if (msg.ok) resolve(msg.result);
+        else reject(new Error(msg.error || "SignGen RPC failed"));
+      }
+    });
+
+    function engineRpc(method, args = {}, timeoutMs = 60000) {
+      return new Promise((resolve, reject) => {
+        const fr = document.getElementById("signGenEngineFrame");
+        if (!fr || !fr.contentWindow) {
+          reject(new Error("SignGen.html iframe not available"));
+          return;
+        }
+        const reqId = `rpc_${++rpcCounter}_${Date.now()}`;
+        const timer = setTimeout(() => {
+          rpcPending.delete(reqId);
+          reject(new Error(`SignGen RPC timeout (${method})`));
+        }, timeoutMs);
+        rpcPending.set(reqId, { resolve, reject, timer });
+        fr.contentWindow.postMessage({ type: "ISR_ENGINE_RPC", reqId, method, args }, "*");
+      });
+    }
+
+    async function waitForEngine(timeoutMs = 25000) {
+      if (app.engineReady) return true;
+      const start = Date.now();
+      while (Date.now() - start < timeoutMs) {
+        try {
+          const res = await engineRpc("ping", {}, 800);
+          if (res && res.ready) {
+            app.engineReady = true;
+            return true;
+          }
+        } catch {}
+        await new Promise(r => setTimeout(r, 200));
+      }
+      throw new Error("SignGen.html engine iframe timed out initializing.");
+    }
+
+    // --- Load everything from Supabase ---
+    async function refreshDatabase() {
+      const pill = document.getElementById("pillSupabase");
+      try {
+        const [lines, stations, stops, branches, throughs, assets, queue, logs, platforms] = await Promise.all([
+          sbGet("lines?select=*&order=sort_order.asc,code.asc"),
+          sbGet("stations?select=*"),
+          sbGet("line_stations?select=*&order=line_code.asc,seq.asc"),
+          sbGet("branches?select=*"),
+          sbGet("through_services?select=*"),
+          sbGet("sign_assets?select=*&order=line_code.asc,file_name.asc&limit=5000"),
+          sbGet("sign_generation_queue?select=*&status=eq.pending"),
+          sbGet("sync_logs?select=*&order=started_at.desc&limit=25"),
+          sbGet("platforms?select=*&order=line_code.asc,station_name.asc"),
+        ]);
+
+        const allLinesMap = {};
+        for (const l of lines) {
+          allLinesMap[l.code] = l;
+          allLinesMap[String(l.code).toLowerCase()] = l;
+        }
+        const stationsMap = {};
+        for (const s of stations) stationsMap[s.station_key] = s;
+
+        const stopsCountByLine = {};
+        for (const st of stops) stopsCountByLine[st.line_code] = (stopsCountByLine[st.line_code] || 0) + 1;
+
+        app.db = { lines, stationsMap, allLinesMap, stops, branches, throughs, stopsCountByLine };
+        app.assetsByLine = {};
+        app.assetsByPath = {};
+        for (const a of assets) {
+          (app.assetsByLine[a.line_code] ||= []).push(a);
+          app.assetsByPath[a.github_path.toLowerCase()] = a;
+        }
+        app.pendingByLine = new Set(queue.map(q => q.line_code));
+        app.syncLogs = logs;
+        app.platforms = platforms;
+
+        pill.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-400"></span><span class="text-emerald-300">Supabase Connected</span>`;
+
+        renderLineSidebar();
+        renderSyncDashboard();
+        renderNetworkExplorer();
+
+        // Auto-select first active ISR line on initial load
+        if (!app.selectedLineCode) {
+          const isrActive = lines.filter(l => l.is_isr && (stopsCountByLine[l.code] || 0) > 0);
+          const preferred = isrActive.find(l => l.code === "O29") || isrActive.find(l => l.code === "O30") || isrActive[0];
+          if (preferred) {
+            await selectLine(preferred.code);
+          }
+        } else {
+          render5ChunkLinks();
+          renderAllLineAssetsTable();
+        }
+      } catch (err) {
+        pill.innerHTML = `<span class="w-2 h-2 rounded-full bg-rose-500"></span><span class="text-rose-400">Supabase Error</span>`;
+        toast(`Failed to load Supabase: ${err.message}`, "error");
+      }
+    }
+
+    // --- Line Sidebar ---
+    function renderLineSidebar() {
+      if (!app.db) return;
+      const q = (document.getElementById("inpLineSearch").value || "").trim().toLowerCase();
+      const container = document.getElementById("lineListContainer");
+      const isrLines = app.db.lines.filter(l => l.is_isr);
+      const filtered = isrLines.filter(l => {
+        const sc = app.db.stopsCountByLine[l.code] || 0;
+        if (app.filterActiveOnly && sc === 0) return false;
+        if (q) {
+          const hay = `${l.code} ${l.display_code} ${l.name_en} ${l.name_alt} ${l.github_folder}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+
+      document.getElementById("lblLineCounter").textContent = `${filtered.length} / ${isrLines.length}`;
+      container.innerHTML = filtered.map(l => {
+        const sc = app.db.stopsCountByLine[l.code] || 0;
+        const ac = (app.assetsByLine[l.code] || []).length;
+        const pending = app.pendingByLine.has(l.code);
+        const active = l.code === app.selectedLineCode;
+        return `
+          <button type="button" data-line-code="${escapeHtml(l.code)}"
+            class="line-item-btn w-full text-left px-2.5 py-2 rounded-xl border transition flex items-center gap-2.5 ${active ? "bg-indigo-600/20 border-indigo-500/60" : "bg-[#0d1018] border-white/[0.05] hover:border-white/[0.15] hover:bg-[#141926]"}">
+            <span class="w-8 h-8 rounded-full flex items-center justify-center text-[11px] font-extrabold shrink-0 border border-white/10"
+                  style="background:${escapeHtml(l.color)};color:${escapeHtml(l.fg_color)}">${escapeHtml(l.display_code)}</span>
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center justify-between gap-1">
+                <span class="text-xs font-semibold text-white truncate">${escapeHtml(l.name_en || l.code)}</span>
+                ${pending ? `<span class="w-2 h-2 rounded-full bg-amber-400 shrink-0" title="Pending rebuild"></span>` : ""}
+              </div>
+              <div class="flex items-center justify-between text-[10px] text-gray-400 mt-0.5">
+                <span class="truncate">${escapeHtml(l.name_alt || l.code)}</span>
+                <span class="font-mono-code shrink-0 ml-1">${sc}s · ${ac}png</span>
+              </div>
+            </div>
+          </button>
+        `;
+      }).join("");
+
+      container.querySelectorAll(".line-item-btn").forEach(btn => {
+        btn.addEventListener("click", () => selectLine(btn.dataset.lineCode));
+      });
+
+      // Keep mobile quick line selector synced
+      const mobSel = document.getElementById("selMobileLine");
+      if (mobSel) {
+        const activeIsr = isrLines.filter(l => (app.db.stopsCountByLine[l.code] || 0) > 0);
+        const listForMob = activeIsr.length ? activeIsr : isrLines;
+        mobSel.innerHTML = listForMob.map(l => {
+          const sc = app.db.stopsCountByLine[l.code] || 0;
+          const pend = app.pendingByLine.has(l.code) ? " [Pending]" : "";
+          return `<option value="${escapeHtml(l.code)}"${l.code === app.selectedLineCode ? " selected" : ""}>${escapeHtml(l.code)} · ${escapeHtml(l.name_en || l.code)} ${escapeHtml(l.name_alt || "")} (${sc}s)${pend}</option>`;
+        }).join("");
+      }
+    }
+
+    // --- Select Line & Load into SignGen Engine ---
+    async function selectLine(lineCode) {
+      if (!app.db) return;
+      app.selectedLineCode = lineCode;
+      renderLineSidebar();
+
+      const line = app.db.allLinesMap[lineCode];
+      if (!line) return;
+
+      const badge = document.getElementById("studioLineBadge");
+      badge.style.background = line.color || "#5556AE";
+      badge.style.color = line.fg_color || "#ffffff";
+      badge.textContent = line.display_code || line.code;
+      document.getElementById("studioLineTitle").textContent = `${line.name_en || line.code} ${line.name_alt ? "· " + line.name_alt : ""}`;
+      document.getElementById("studioLineCodePill").textContent = line.code;
+      document.getElementById("studioFolderPill").textContent = `${GITHUB_OWNER}/${GITHUB_REPO}/${line.github_folder}`;
+
+      try {
+        await waitForEngine();
+        const bundle = buildLineBundleFromDb(app.db, lineCode);
+        const loaded = await engineRpc("loadLine", { bundle });
+
+        // Populate station dropdown (main + branches)
+        const stationOpts = [];
+        (loaded.mainStations || []).forEach((s, idx) => stationOpts.push({ id: s.id, label: `${idx + 1}. ${s.en} ${s.cjk || ""}`, st: s }));
+        (loaded.branches || []).forEach(b => {
+          if (b.enabled && Array.isArray(b.stations)) {
+            b.stations.forEach((s, idx) => stationOpts.push({ id: s.id, label: `[Branch] ${idx + 1}. ${s.en} ${s.cjk || ""}`, st: s }));
+          }
+        });
+
+        const selSt = document.getElementById("selStudioStation");
+        selSt.innerHTML = stationOpts.length
+          ? stationOpts.map(o => `<option value="${escapeHtml(o.id)}">${escapeHtml(o.label)}</option>`).join("")
+          : `<option value="">(No stations on this line yet)</option>`;
+
+        app.selectedStationId = stationOpts[0] ? stationOpts[0].id : null;
+        await updateLiveSignPreview();
+        renderAllLineAssetsTable();
+      } catch (err) {
+        toast(err.message, "error");
+      }
+    }
+
+    // --- Update Live Sign Preview & 5-Chunk Links ---
+    async function updateLiveSignPreview() {
+      if (!app.selectedLineCode || !app.db) return;
+      const line = app.db.allLinesMap[app.selectedLineCode];
+      const mask = document.getElementById("previewLoadingMask");
+      mask.classList.remove("hidden");
+
+      try {
+        await waitForEngine();
+        const res = await engineRpc("renderPreview", {
+          stationId: app.selectedStationId,
+          direction: app.direction,
+          arrowDir: app.arrowDir,
+          platformNum: app.platformNum,
+          githubFolder: line.github_folder,
+        });
+
+        // Show station interchanges strip
+        const curSt = res.currentStation;
+        const strip = document.getElementById("studioInterchangesStrip");
+        if (curSt && curSt.info) {
+          strip.innerHTML = `<span class="text-gray-400 font-semibold mr-1">Interchanges:</span><span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-rose-500/15 text-rose-200 border border-rose-500/35"><span class="w-4 h-4 rounded-full bg-[#ff6969] text-white inline-flex items-center justify-center text-[10px] font-bold">i</span><span>&gt;2 interchange lines — collapsed to (i) icon</span></span>`;
+        } else if (curSt && curSt.transfers && curSt.transfers.length > 0) {
+          strip.innerHTML = `<span class="text-gray-400 font-semibold mr-1">Interchanges:</span>` +
+            curSt.transfers.map(tr => `
+              <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border border-white/10"
+                    style="background:${escapeHtml(tr.color)}22;color:#e5e7eb">
+                <span class="w-4 h-4 rounded-full inline-flex items-center justify-center text-[9px] font-bold"
+                      style="background:${escapeHtml(tr.color)};color:${escapeHtml(tr.textColor || '#fff')}">${escapeHtml(tr.num)}</span>
+                <span>${escapeHtml(tr.en)}</span>
+              </span>
+            `).join("");
+        } else {
+          strip.innerHTML = `<span class="text-gray-500">No interchanges at this station</span>`;
+        }
+
+        // Render full 9216x1024 PNG preview
+        const blob = base64ToBlob(res.pngBase64, "image/png");
+        app.lastFullPngBlob = blob;
+        const img = document.getElementById("imgFullSignPreview");
+        if (img.dataset.objUrl) URL.revokeObjectURL(img.dataset.objUrl);
+        const objUrl = URL.createObjectURL(blob);
+        img.dataset.objUrl = objUrl;
+        img.src = objUrl;
+
+        app.currentManifest = res.manifest;
+        renderChunkGuideOverlay();
+        render5ChunkLinks();
+      } catch (err) {
+        toast(`Preview error: ${err.message}`, "error");
+      } finally {
+        mask.classList.add("hidden");
+      }
+    }
+
+    function renderChunkGuideOverlay() {
+      const overlay = document.getElementById("chunkGuideOverlay");
+      const show = document.getElementById("chkShow5ChunkGrid").checked;
+      overlay.style.display = show ? "grid" : "none";
+      if (!app.currentManifest) return;
+      const cols = app.currentManifest.chunks.map(c => `${c.width}fr`).join(" ");
+      overlay.style.gridTemplateColumns = cols;
+      overlay.innerHTML = app.currentManifest.chunks.map(c => `<div><span>${escapeHtml(c.slot)}</span></div>`).join("");
+    }
+
+    function render5ChunkLinks() {
+      const grid = document.getElementById("fiveChunksGrid");
+      const sumEl = document.getElementById("lblChunkSyncSummary");
+      if (!app.currentManifest || !app.selectedLineCode) {
+        grid.innerHTML = "";
+        return;
+      }
+      const m = app.currentManifest;
+      let liveCount = 0;
+      grid.innerHTML = m.chunks.map((c, idx) => {
+        const ghPath = `${m.folder}/${c.file}`.toLowerCase();
+        const live = Boolean(app.assetsByPath[ghPath]);
+        if (live) liveCount++;
+        return `
+          <div class="bg-[#0a0d14] border border-white/[0.08] rounded-xl p-3 flex flex-col justify-between gap-2.5">
+            <div class="flex items-center justify-between gap-1">
+              <span class="text-[11px] font-bold text-indigo-300">${escapeHtml(c.slot)}</span>
+              <span class="px-1.5 py-0.5 rounded text-[9px] font-bold ${live ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30" : "bg-amber-500/15 text-amber-300 border border-amber-500/30"}">
+                ${live ? "Live on GitHub" : "Pending Upload"}
+              </span>
+            </div>
+            <div class="h-16 rounded-lg bg-[#282828] border border-white/[0.06] flex items-center justify-center overflow-hidden">
+              ${live
+                ? `<img src="${escapeHtml(c.url)}" alt="${escapeHtml(c.file)}" class="max-h-full max-w-full object-contain" loading="lazy" />`
+                : `<span class="text-[10px] text-gray-500 px-2 text-center">Click "Generate & Upload" to push</span>`
+              }
+            </div>
+            <div>
+              <div class="text-[11px] font-mono-code text-white truncate" title="${escapeHtml(c.file)}">${escapeHtml(c.file)}</div>
+              <div class="text-[10px] font-mono-code text-gray-500 truncate mt-0.5" title="${escapeHtml(c.url)}">${escapeHtml(c.url)}</div>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button type="button" data-copy-url="${escapeHtml(c.url)}" class="btn-copy-chunk-url flex-1 py-1.5 rounded-lg bg-sky-600/20 hover:bg-sky-600/35 border border-sky-500/35 text-[11px] font-semibold text-sky-200 transition">
+                Copy URL
+              </button>
+              <button type="button" data-chunk-idx="${idx}" class="btn-copy-chunk-img px-2.5 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-[11px] font-semibold text-gray-200 transition" title="Copy this chunk PNG to clipboard">
+                📋 PNG
+              </button>
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      sumEl.textContent = `${liveCount}/5 chunks live on AP0722/ISR`;
+
+      grid.querySelectorAll(".btn-copy-chunk-url").forEach(btn => {
+        btn.addEventListener("click", () => copyText(btn.dataset.copyUrl, "Copied GitHub raw URL!"));
+      });
+      grid.querySelectorAll(".btn-copy-chunk-img").forEach(btn => {
+        btn.addEventListener("click", async () => {
+          const idx = parseInt(btn.dataset.chunkIdx, 10);
+          await copySingleChunkPngToClipboard(idx);
+        });
+      });
+    }
+
+    async function copySingleChunkPngToClipboard(chunkIdx) {
+      if (!app.lastFullPngBlob || !app.currentManifest) return;
+      try {
+        const bitmap = await createImageBitmap(app.lastFullPngBlob);
+        let tileOffset = 0;
+        for (let i = 0; i < chunkIdx; i++) tileOffset += app.currentManifest.chunks[i].width;
+        const wTiles = app.currentManifest.chunks[chunkIdx].width;
+        const canvas = document.createElement("canvas");
+        canvas.width = wTiles * 1024;
+        canvas.height = 1024;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(bitmap, tileOffset * 1024, 0, wTiles * 1024, 1024, 0, 0, wTiles * 1024, 1024);
+        const blob = await new Promise(res => canvas.toBlob(res, "image/png"));
+        await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+        toast(`Copied ${app.currentManifest.chunks[chunkIdx].file} PNG to clipboard!`, "success");
+      } catch (err) {
+        toast(`Clipboard PNG copy failed: ${err.message}`, "error");
+      }
+    }
+
+    // --- All Line GitHub Assets Table ---
+    function renderAllLineAssetsTable() {
+      const tbody = document.getElementById("allAssetsTableBody");
+      const sub = document.getElementById("lblAllAssetsSub");
+      if (!app.selectedLineCode || !app.db) { tbody.innerHTML = ""; return; }
+      const q = (document.getElementById("inpAssetFilter").value || "").trim().toLowerCase();
+      const list = (app.assetsByLine[app.selectedLineCode] || []).filter(a => {
+        if (!q) return true;
+        return a.file_name.toLowerCase().includes(q) || a.asset_type.toLowerCase().includes(q);
+      });
+      sub.textContent = `${list.length} GitHub PNG link(s) indexed for ${app.selectedLineCode}`;
+      if (!list.length) {
+        tbody.innerHTML = `<tr><td colspan="4" class="px-4 py-6 text-center text-gray-500">No GitHub PNG assets uploaded yet for ${escapeHtml(app.selectedLineCode)}. Click "Generate &amp; Upload Line" above to generate and push!</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = list.map(a => `
+        <tr class="hover:bg-white/[0.03]">
+          <td class="px-3 py-2"><span class="px-1.5 py-0.5 rounded bg-white/[0.06] text-[10px] font-mono-code text-gray-300 uppercase">${escapeHtml(a.asset_type)}</span></td>
+          <td class="px-3 py-2 font-mono-code text-white">${escapeHtml(a.file_name)}</td>
+          <td class="px-3 py-2 font-mono-code text-sky-400/90 max-w-[420px] truncate"><a href="${escapeHtml(a.raw_url)}" target="_blank" class="hover:underline">${escapeHtml(a.raw_url)}</a></td>
+          <td class="px-3 py-2 text-right whitespace-nowrap">
+            <button type="button" data-copy="${escapeHtml(a.raw_url)}" class="btn-row-copy px-2.5 py-1 rounded-md bg-sky-600/20 hover:bg-sky-600/35 text-sky-300 font-semibold text-[11px] transition">Copy Link</button>
+          </td>
+        </tr>
+      `).join("");
+      tbody.querySelectorAll(".btn-row-copy").forEach(b => b.addEventListener("click", () => copyText(b.dataset.copy, "Copied GitHub link!")));
+    }
+
+    // --- Tab 2: Sync Dashboard ---
+    function renderSyncDashboard() {
+      if (!app.db) return;
+      const isrLines = app.db.lines.filter(l => l.is_isr);
+      const activeIsr = isrLines.filter(l => (app.db.stopsCountByLine[l.code] || 0) > 0);
+      const totalAssets = Object.values(app.assetsByLine).reduce((sum, arr) => sum + arr.length, 0);
+
+      document.getElementById("kpiIsrLines").textContent = `${activeIsr.length} / ${isrLines.length}`;
+      document.getElementById("kpiTotalLines").textContent = `${app.db.lines.length} total server lines`;
+      document.getElementById("kpiStations").textContent = Object.keys(app.db.stationsMap).length;
+      document.getElementById("kpiAssets").textContent = totalAssets;
+      document.getElementById("kpiPending").textContent = app.pendingByLine.size;
+
+      const navBadge = document.getElementById("navPendingBadge");
+      const mobBadge = document.getElementById("mobileNavPendingBadge");
+      if (app.pendingByLine.size > 0) {
+        navBadge.textContent = app.pendingByLine.size;
+        navBadge.classList.remove("hidden");
+        if (mobBadge) { mobBadge.textContent = app.pendingByLine.size; mobBadge.classList.remove("hidden"); }
+      } else {
+        navBadge.classList.add("hidden");
+        if (mobBadge) mobBadge.classList.add("hidden");
+      }
+
+      // Sync matrix
+      const body = document.getElementById("syncMatrixBody");
+      body.innerHTML = activeIsr.map(l => {
+        const sc = app.db.stopsCountByLine[l.code] || 0;
+        const ac = (app.assetsByLine[l.code] || []).length;
+        const pending = app.pendingByLine.has(l.code);
+        const statusHtml = pending
+          ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">Pending Rebuild</span>`
+          : (ac > 0
+              ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">Synced</span>`
+              : `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-gray-700/40 text-gray-300 border border-white/10">Not Uploaded</span>`);
+        const lastGen = l.last_generated_at ? new Date(l.last_generated_at).toLocaleString() : "—";
+        return `
+          <tr class="hover:bg-white/[0.025]">
+            <td class="px-3 py-2.5">
+              <div class="flex items-center gap-2">
+                <span class="w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-extrabold shrink-0" style="background:${escapeHtml(l.color)};color:${escapeHtml(l.fg_color)}">${escapeHtml(l.display_code)}</span>
+                <div>
+                  <div class="font-semibold text-white">${escapeHtml(l.code)} · ${escapeHtml(l.name_en)}</div>
+                  <div class="text-[10px] text-gray-500">${escapeHtml(l.name_alt)}</div>
+                </div>
+              </div>
+            </td>
+            <td class="px-3 py-2.5 font-mono-code text-sky-300">${escapeHtml(l.github_folder)}/</td>
+            <td class="px-3 py-2.5 font-mono-code">${sc}</td>
+            <td class="px-3 py-2.5 font-mono-code">${ac}</td>
+            <td class="px-3 py-2.5">${statusHtml}</td>
+            <td class="px-3 py-2.5 text-gray-400 text-[11px]">${escapeHtml(lastGen)}</td>
+            <td class="px-3 py-2.5 text-right whitespace-nowrap space-x-1.5">
+              <button type="button" data-preview-line="${escapeHtml(l.code)}" class="btn-matrix-preview px-2.5 py-1 rounded-md bg-white/[0.06] hover:bg-white/[0.12] text-gray-200 text-[11px] font-medium">Preview</button>
+              <button type="button" data-sync-line="${escapeHtml(l.code)}" class="btn-matrix-sync px-2.5 py-1 rounded-md bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/35 text-emerald-300 text-[11px] font-semibold">Generate &amp; Upload</button>
+            </td>
+          </tr>
+        `;
+      }).join("");
+
+      body.querySelectorAll(".btn-matrix-preview").forEach(b => b.addEventListener("click", () => {
+        switchTab("studio");
+        selectLine(b.dataset.previewLine);
+      }));
+      body.querySelectorAll(".btn-matrix-sync").forEach(b => b.addEventListener("click", () => {
+        triggerBackendJob("/api/generate-signs", { lines: [b.dataset.syncLine] });
+      }));
+
+      // Sync logs
+      const logsBody = document.getElementById("syncLogsBody");
+      logsBody.innerHTML = app.syncLogs.map(log => {
+        const badge = log.status === "success"
+          ? "bg-emerald-500/15 text-emerald-300"
+          : (log.status === "error" ? "bg-rose-500/20 text-rose-300" : "bg-indigo-500/20 text-indigo-300");
+        return `
+          <tr class="hover:bg-white/[0.02]">
+            <td class="px-3 py-2 text-[11px] text-gray-400 whitespace-nowrap">${escapeHtml(new Date(log.started_at).toLocaleString())}</td>
+            <td class="px-3 py-2 font-mono-code text-gray-200">${escapeHtml(log.sync_type)}</td>
+            <td class="px-3 py-2 text-gray-400">${escapeHtml(log.source)}</td>
+            <td class="px-3 py-2"><span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase ${badge}">${escapeHtml(log.status)}</span></td>
+            <td class="px-3 py-2 font-mono-code">${log.files_uploaded ?? 0}</td>
+            <td class="px-3 py-2 text-gray-300">${escapeHtml(log.message || "")}</td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    // --- Tab 3: Network Explorer ---
+    function renderNetworkExplorer() {
+      if (!app.db) return;
+      document.getElementById("networkBranchesList").innerHTML = app.db.branches.map(b => `
+        <div class="p-3 rounded-xl bg-[#0a0d14] border border-white/[0.06] text-xs">
+          <div class="flex items-center justify-between">
+            <span class="font-bold text-white">${escapeHtml(b.line_code)} · Branch ${escapeHtml(b.branch_code)} (${escapeHtml(b.name)})</span>
+            <span class="text-[10px] font-mono-code text-sky-300">Diverges: ${escapeHtml(b.divergence_station_key)}</span>
+          </div>
+          <div class="text-gray-400 mt-1">Stops: ${(b.station_keys || []).map(escapeHtml).join(" → ")}</div>
+        </div>
+      `).join("") || `<div class="text-xs text-gray-500">No branches configured.</div>`;
+
+      document.getElementById("networkThroughsList").innerHTML = app.db.throughs.map(t => `
+        <div class="p-3 rounded-xl bg-[#0a0d14] border border-white/[0.06] text-xs flex items-center justify-between">
+          <span class="font-bold text-white">${escapeHtml(t.line_a)} ↔ ${escapeHtml(t.line_b)}</span>
+          <span class="text-[11px] text-emerald-300">Via: ${escapeHtml(t.via_station_key)}</span>
+        </div>
+      `).join("") || `<div class="text-xs text-gray-500">No through-services configured.</div>`;
+
+      document.getElementById("networkPlatformsBody").innerHTML = app.platforms.map(p => `
+        <tr class="hover:bg-white/[0.02]">
+          <td class="px-3 py-2 font-mono-code font-bold text-white">${escapeHtml(p.line_code)}</td>
+          <td class="px-3 py-2 text-gray-200">${escapeHtml(p.station_name)}</td>
+          <td class="px-3 py-2 font-mono-code">${p.platform_number}</td>
+          <td class="px-3 py-2 text-gray-300">${escapeHtml(p.direction || "")}</td>
+          <td class="px-3 py-2 font-mono-code text-gray-400">${escapeHtml(p.facing || "")} / ${escapeHtml(p.door || "")}</td>
+          <td class="px-3 py-2 font-mono-code text-gray-400">${escapeHtml(p.world || "")} (${p.x}, ${p.y}, ${p.z})</td>
+        </tr>
+      `).join("") || `<tr><td colspan="6" class="px-4 py-4 text-center text-gray-500">No platforms found.</td></tr>`;
+    }
+
+    // --- Local Backend Polling & Commands ---
+    async function pollLocalBackend() {
+      const pill = document.getElementById("pillBackend");
+      const banner = document.getElementById("offlineBackendBanner");
+      try {
+        const resp = await fetch("/api/status", { cache: "no-store" });
+        if (!resp.ok) throw new Error("not local");
+        const st = await resp.json();
+        app.localBackendAvailable = true;
+        updateModeUi();
+        pill.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-400"></span><span class="text-emerald-300">Local Sync Ready</span>`;
+
+        // Watcher UI
+        const wPill = document.getElementById("watcherStatusPill");
+        const wBtn = document.getElementById("btnToggleWatcher");
+        if (st.watcher_enabled) {
+          wPill.textContent = "ACTIVE";
+          wPill.className = "px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30";
+          wBtn.textContent = "Stop Auto-Watcher";
+        } else {
+          wPill.textContent = "OFF";
+          wPill.className = "px-2 py-0.5 rounded-full text-[10px] font-bold bg-gray-800 text-gray-400";
+          wBtn.textContent = "Enable Auto-Watcher";
+        }
+
+        // Console logs & job status
+        const runPill = document.getElementById("jobRunningPill");
+        const lastEl = document.getElementById("jobLastResult");
+        const pre = document.getElementById("liveConsolePre");
+        if (st.logs && st.logs.length > 0) {
+          pre.textContent = st.logs.join("\n");
+          pre.scrollTop = pre.scrollHeight;
+        }
+        if (st.running) {
+          runPill.classList.remove("hidden");
+          lastEl.textContent = st.current_job || "Running...";
+          app.wasRunningJob = true;
+        } else {
+          runPill.classList.add("hidden");
+          if (st.last_result) {
+            lastEl.textContent = st.last_result.ok ? "Last job succeeded ✓" : `Error: ${st.last_result.error}`;
+          }
+          if (app.wasRunningJob) {
+            app.wasRunningJob = false;
+            toast(st.last_result?.ok ? "Sync job finished! Refreshing Supabase..." : `Sync failed: ${st.last_result?.error}`, st.last_result?.ok ? "success" : "error");
+            refreshDatabase();
+          }
+        }
+      } catch {
+        app.localBackendAvailable = false;
+        updateModeUi();
+      }
+    }
+
+    async function runCloudAction(endpoint, body = {}) {
+      if (endpoint === "/api/sync-local-images") {
+        toast("Local image/ mirror only runs on your PC (auto-syncs next time you open Launch_ISR_Dashboard.bat).", "info");
+        return;
+      }
+      if (!app.cloudAdminToken) {
+        openCloudKeyModal();
+        toast("Enter your ISR_ADMIN_TOKEN once to run Cloud Sync from your phone.", "info");
+        return;
+      }
+      if (app.cloudJobRunning) {
+        toast("A cloud job is already running — please wait...", "info");
+        return;
+      }
+      app.cloudJobRunning = true;
+      const runPill = document.getElementById("jobRunningPill");
+      const lastEl = document.getElementById("jobLastResult");
+      runPill.classList.remove("hidden");
+      switchTab("sync");
+      try {
+        if (endpoint === "/api/sync-exaroton") {
+          lastEl.textContent = "Scanning Redstone SQL (Cloud)...";
+          appendCloudLog("☁ Scanning live Redstone SQL -> Supabase...");
+          const res = await cloudApiPost({ action: "sync_exaroton", source: "cloud_mobile_dashboard" });
+          appendCloudLog(`✓ Scan complete: ${JSON.stringify(res.summary || res)}`);
+          lastEl.textContent = "Cloud scan succeeded ✓";
+          toast("Redstone SQL synced to Supabase!", "success");
+          await refreshDatabase();
+        } else if (endpoint === "/api/sync-full") {
+          lastEl.textContent = "Full Cloud Sync...";
+          appendCloudLog("☁ Step 1/2: Scanning live Redstone SQL -> Supabase...");
+          const res = await cloudApiPost({ action: "sync_full_cloud", source: "cloud_mobile_dashboard", lines: body.lines, all: body.all });
+          appendCloudLog(`✓ Redstone scan: ${JSON.stringify(res.summary || {})}`);
+          if (res.dispatch?.dispatched) {
+            appendCloudLog(`✓ Step 2/2: ${res.dispatch.message}`);
+            lastEl.textContent = "GitHub Actions build running...";
+            toast("Synced DB & triggered GitHub Actions build!", "success");
+            setTimeout(refreshGhRuns, 2500);
+          } else if (res.dispatch?.missing_token) {
+            appendCloudLog(`⚠ Step 2/2 skipped: ${res.dispatch.message}`);
+            appendCloudLog(`  Add GITHUB_DISPATCH_TOKEN in Supabase Secrets, or run manually: ${res.dispatch.actions_url}`);
+            lastEl.textContent = "DB synced (set GITHUB_DISPATCH_TOKEN for auto-build)";
+            toast("DB synced! Add GITHUB_DISPATCH_TOKEN in Supabase Secrets for 1-tap builds.", "info");
+            document.getElementById("missingDispatchBanner").classList.remove("hidden");
+          } else {
+            appendCloudLog(`⚠ Dispatch note: ${res.dispatch?.message || "unknown"}`);
+            lastEl.textContent = "DB synced";
+          }
+          await refreshDatabase();
+        } else if (endpoint === "/api/generate-signs" || endpoint === "/api/trigger-gh-actions") {
+          const lbl = body.lines?.length ? body.lines.join(", ") : (body.all ? "ALL ISR lines" : "changed/queued lines");
+          lastEl.textContent = `Dispatching cloud build (${lbl})...`;
+          appendCloudLog(`☁ Dispatching GitHub Actions 5-Chunk PNG build (${lbl})...`);
+          const res = await cloudApiPost({
+            action: "dispatch_github_actions",
+            lines: body.lines || [],
+            all: Boolean(body.all),
+            source: "cloud_mobile_dashboard",
+          });
+          if (res.dispatched) {
+            appendCloudLog(`✓ ${res.message} Watch live runs below.`);
+            lastEl.textContent = "GitHub Actions build running...";
+            toast("Cloud sign build started on GitHub Actions!", "success");
+            setTimeout(refreshGhRuns, 2500);
+          } else if (res.missing_token) {
+            appendCloudLog(`⚠ ${res.message}`);
+            appendCloudLog(`  Add GITHUB_DISPATCH_TOKEN in Supabase Secrets, or run manually: ${res.actions_url}`);
+            lastEl.textContent = "Needs GITHUB_DISPATCH_TOKEN secret";
+            toast("Add GITHUB_DISPATCH_TOKEN in Supabase Secrets (or tap GitHub Actions link).", "error");
+            document.getElementById("missingDispatchBanner").classList.remove("hidden");
+          } else {
+            throw new Error(res.message || "Dispatch failed");
+          }
+        }
+      } catch (err) {
+        appendCloudLog(`ERROR: ${err.message}`);
+        lastEl.textContent = `Error: ${err.message}`;
+        toast(err.message, "error");
+      } finally {
+        app.cloudJobRunning = false;
+        runPill.classList.add("hidden");
+      }
+    }
+
+    async function triggerBackendJob(endpoint, body = {}) {
+      if (!app.localBackendAvailable) {
+        await runCloudAction(endpoint, body);
+        return;
+      }
+      try {
+        const resp = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        const data = await resp.json();
+        if (!resp.ok) {
+          toast(data.message || data.error || "Job could not start", "error");
+          return;
+        }
+        toast("Job started — watch Live Sync Console!", "info");
+        switchTab("sync");
+        pollLocalBackend();
+      } catch (err) {
+        toast(`Backend error: ${err.message}`, "error");
+      }
+    }
+
+    // --- Tab switching ---
+    function switchTab(name) {
+      document.querySelectorAll(".tab-panel").forEach(p => p.classList.add("hidden"));
+      const activePanel = document.getElementById(`tab-${name}`);
+      if (activePanel) activePanel.classList.remove("hidden");
+      document.querySelectorAll(".tab-btn").forEach(b => {
+        const on = b.dataset.tab === name;
+        b.classList.toggle("bg-indigo-600", on);
+        b.classList.toggle("text-white", on);
+        b.classList.toggle("text-gray-400", !on);
+      });
+    }
+
+    // --- Event bindings ---
+    document.addEventListener("DOMContentLoaded", async () => {
+      // Platform 1-16 options
+      const selP = document.getElementById("selStudioPlatform");
+      for (let i = 1; i <= 16; i++) {
+        const opt = document.createElement("option");
+        opt.value = String(i);
+        opt.textContent = `Platform ${i}`;
+        selP.appendChild(opt);
+      }
+
+      document.querySelectorAll(".tab-btn").forEach(b => b.addEventListener("click", () => switchTab(b.dataset.tab)));
+      document.getElementById("btnRefreshDb").addEventListener("click", () => { refreshDatabase(); toast("Refreshed Supabase data"); });
+      document.getElementById("inpLineSearch").addEventListener("input", renderLineSidebar);
+      document.getElementById("inpAssetFilter").addEventListener("input", renderAllLineAssetsTable);
+
+      document.getElementById("btnFilterActive").addEventListener("click", () => {
+        app.filterActiveOnly = true;
+        document.getElementById("btnFilterActive").className = "flex-1 py-1.5 rounded-lg text-[11px] font-semibold bg-indigo-600/25 text-indigo-300 border border-indigo-500/40";
+        document.getElementById("btnFilterAllIsr").className = "flex-1 py-1.5 rounded-lg text-[11px] font-semibold bg-white/[0.04] text-gray-400 border border-white/[0.06] hover:text-white";
+        renderLineSidebar();
+      });
+      document.getElementById("btnFilterAllIsr").addEventListener("click", () => {
+        app.filterActiveOnly = false;
+        document.getElementById("btnFilterAllIsr").className = "flex-1 py-1.5 rounded-lg text-[11px] font-semibold bg-indigo-600/25 text-indigo-300 border border-indigo-500/40";
+        document.getElementById("btnFilterActive").className = "flex-1 py-1.5 rounded-lg text-[11px] font-semibold bg-white/[0.04] text-gray-400 border border-white/[0.06] hover:text-white";
+        renderLineSidebar();
+      });
+
+      document.getElementById("selStudioStation").addEventListener("change", (e) => {
+        app.selectedStationId = e.target.value;
+        updateLiveSignPreview();
+      });
+      document.getElementById("selStudioPlatform").addEventListener("change", (e) => {
+        app.platformNum = parseInt(e.target.value, 10) || 1;
+        updateLiveSignPreview();
+      });
+
+      const setDirButtons = (d) => {
+        app.direction = d;
+        document.getElementById("btnDirF").className = d === "forward" ? "py-2 rounded-lg text-xs font-semibold bg-indigo-600 text-white transition" : "py-2 rounded-lg text-xs font-semibold bg-[#141926] text-gray-400 hover:text-white border border-white/[0.08] transition";
+        document.getElementById("btnDirB").className = d === "backward" ? "py-2 rounded-lg text-xs font-semibold bg-indigo-600 text-white transition" : "py-2 rounded-lg text-xs font-semibold bg-[#141926] text-gray-400 hover:text-white border border-white/[0.08] transition";
+        updateLiveSignPreview();
+      };
+      document.getElementById("btnDirF").addEventListener("click", () => setDirButtons("forward"));
+      document.getElementById("btnDirB").addEventListener("click", () => setDirButtons("backward"));
+
+      const setArrowButtons = (a) => {
+        app.arrowDir = a;
+        document.getElementById("btnArrowL").className = a === "left" ? "py-2 rounded-lg text-xs font-semibold bg-indigo-600 text-white transition" : "py-2 rounded-lg text-xs font-semibold bg-[#141926] text-gray-400 hover:text-white border border-white/[0.08] transition";
+        document.getElementById("btnArrowR").className = a === "right" ? "py-2 rounded-lg text-xs font-semibold bg-indigo-600 text-white transition" : "py-2 rounded-lg text-xs font-semibold bg-[#141926] text-gray-400 hover:text-white border border-white/[0.08] transition";
+        updateLiveSignPreview();
+      };
+      document.getElementById("btnArrowL").addEventListener("click", () => setArrowButtons("left"));
+      document.getElementById("btnArrowR").addEventListener("click", () => setArrowButtons("right"));
+
+      document.getElementById("chkShow5ChunkGrid").addEventListener("change", renderChunkGuideOverlay);
+
+      // Copy Full Sign PNG
+      document.getElementById("btnCopySignPng").addEventListener("click", async () => {
+        if (!app.lastFullPngBlob) return;
+        try {
+          await navigator.clipboard.write([new ClipboardItem({ "image/png": app.lastFullPngBlob })]);
+          toast("Copied full sign PNG to clipboard!", "success");
+        } catch (err) {
+          toast(`Clipboard copy failed (${err.message}). Try Download PNG.`, "error");
+        }
+      });
+
+      // Download Full Sign PNG
+      document.getElementById("btnDownloadSignPng").addEventListener("click", () => {
+        if (!app.lastFullPngBlob || !app.currentManifest) return;
+        const a = document.createElement("a");
+        const url = URL.createObjectURL(app.lastFullPngBlob);
+        a.href = url;
+        a.download = `${app.currentManifest.folder}_${app.currentManifest.station}_${app.direction === "backward" ? "B" : "F"}_${app.arrowDir === "right" ? "ArrowR" : "ArrowL"}_Full.png`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      });
+
+      // Download 5-Chunk PNG ZIP for entire line directly in browser
+      document.getElementById("btnDownload5ChunkZip").addEventListener("click", async () => {
+        if (!app.selectedLineCode) return;
+        const line = app.db.allLinesMap[app.selectedLineCode];
+        toast(`Rendering all 5-Chunk PNGs for ${line.code}...`, "info");
+        try {
+          await waitForEngine();
+          const res = await engineRpc("generateAll5ChunkPngs", {}, 180000);
+          const assets = res.assets || [];
+          const zip = new JSZip();
+          const folder = zip.folder(line.github_folder);
+          assets.forEach(item => folder.file(item.file_name, base64ToBlob(item.base64, "image/png")));
+          const zipBlob = await zip.generateAsync({ type: "blob" });
+          const a = document.createElement("a");
+          const url = URL.createObjectURL(zipBlob);
+          a.href = url;
+          a.download = `${line.github_folder}_5Chunks_PNG.zip`;
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(url), 1500);
+          toast(`Downloaded ${assets.length} PNGs (${line.github_folder}_5Chunks_PNG.zip)!`, "success");
+        } catch (err) {
+          toast(`ZIP export failed: ${err.message}`, "error");
+        }
+      });
+
+      // Copy All 5 GitHub Links
+      document.getElementById("btnCopyAll5Links").addEventListener("click", () => {
+        if (!app.currentManifest) return;
+        const urls = app.currentManifest.chunks.map(c => c.url).join("\n");
+        copyText(urls, "Copied all 5 GitHub chunk URLs (left-to-right)!");
+      });
+
+      document.getElementById("btnCopyEmptyLink").addEventListener("click", () => {
+        if (!app.currentManifest) return;
+        copyText(app.currentManifest.emptyUrl, "Copied Empty.png GitHub link!");
+      });
+
+      document.getElementById("btnCopyAllLineLinks").addEventListener("click", () => {
+        if (!app.selectedLineCode) return;
+        const q = (document.getElementById("inpAssetFilter").value || "").trim().toLowerCase();
+        const urls = (app.assetsByLine[app.selectedLineCode] || [])
+          .filter(a => !q || a.file_name.toLowerCase().includes(q) || a.asset_type.toLowerCase().includes(q))
+          .map(a => a.raw_url)
+          .join("\n");
+        if (!urls) { toast("No links to copy", "error"); return; }
+        copyText(urls, "Copied filtered GitHub raw links!");
+      });
+
+      // Sync buttons
+      document.getElementById("btnSyncSelectedLine").addEventListener("click", () => {
+        if (!app.selectedLineCode) return;
+        triggerBackendJob("/api/generate-signs", { lines: [app.selectedLineCode] });
+      });
+      document.getElementById("btnSyncExaroton").addEventListener("click", () => triggerBackendJob("/api/sync-exaroton"));
+      document.getElementById("btnGenerateChanged").addEventListener("click", () => triggerBackendJob("/api/generate-signs", {}));
+      document.getElementById("btnFullSync").addEventListener("click", () => triggerBackendJob("/api/sync-full", {}));
+      document.getElementById("btnGenerateAllLines").addEventListener("click", () => triggerBackendJob("/api/generate-signs", { all: true }));
+      document.getElementById("btnTriggerGhActions").addEventListener("click", () => triggerBackendJob("/api/trigger-gh-actions", {}));
+      document.getElementById("btnSyncLocalImages").addEventListener("click", () => triggerBackendJob("/api/sync-local-images", {}));
+
+      document.getElementById("btnToggleWatcher").addEventListener("click", async () => {
+        if (!app.localBackendAvailable) { toast("Start local dashboard server first.", "error"); return; }
+        const curOn = document.getElementById("watcherStatusPill").textContent === "ACTIVE";
+        await fetch("/api/watcher", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ enabled: !curOn }),
+        });
+        pollLocalBackend();
+        toast(!curOn ? "Local DB-change auto-watcher enabled!" : "Auto-watcher stopped.", "info");
+      });
+
+      document.getElementById("selMobileLine")?.addEventListener("change", (e) => {
+        if (e.target.value) selectLine(e.target.value);
+      });
+
+      // Cloud Key modal bindings
+      document.getElementById("btnCloudKeyOpen")?.addEventListener("click", openCloudKeyModal);
+      document.getElementById("btnBannerUnlock")?.addEventListener("click", openCloudKeyModal);
+      document.getElementById("pillBackend")?.addEventListener("click", () => {
+        if (!app.localBackendAvailable) openCloudKeyModal();
+      });
+      document.getElementById("btnCloseCloudModal")?.addEventListener("click", closeCloudKeyModal);
+      document.getElementById("cloudKeyModal")?.addEventListener("click", (e) => {
+        if (e.target.id === "cloudKeyModal") closeCloudKeyModal();
+      });
+      document.getElementById("btnSaveCloudKey")?.addEventListener("click", async () => {
+        const val = document.getElementById("inpCloudAdminToken").value;
+        const st = document.getElementById("cloudModalStatus");
+        st.className = "text-xs rounded-xl p-2.5 bg-indigo-500/15 text-indigo-200 border border-indigo-500/30";
+        st.textContent = "Verifying token with Supabase...";
+        st.classList.remove("hidden");
+        const ok = await verifyCloudKey(val, false);
+        if (ok) {
+          closeCloudKeyModal();
+        } else {
+          st.className = "text-xs rounded-xl p-2.5 bg-rose-500/15 text-rose-200 border border-rose-500/30";
+          st.textContent = "Invalid token — check ISR_ADMIN_TOKEN in your .env file.";
+        }
+      });
+      document.getElementById("btnClearCloudKey")?.addEventListener("click", async () => {
+        await verifyCloudKey("", true);
+        closeCloudKeyModal();
+        toast("Cloud key removed from this device.", "info");
+      });
+      document.getElementById("btnRefreshGhRuns")?.addEventListener("click", () => {
+        refreshGhRuns();
+        toast("Refreshed GitHub Actions status");
+      });
+
+      // Support 1-tap phone setup via URL fragment #key=<ISR_ADMIN_TOKEN> (never sent to server; stripped immediately)
+      if (window.location.hash && window.location.hash.startsWith("#key=")) {
+        const hashKey = decodeURIComponent(window.location.hash.slice(5)).trim();
+        history.replaceState(null, "", window.location.pathname + window.location.search);
+        if (hashKey) localStorage.setItem(CLOUD_TOKEN_KEY, hashKey);
+      }
+      const savedCloudKey = localStorage.getItem(CLOUD_TOKEN_KEY) || "";
+
+      // Initial loads + polling
+      await Promise.all([refreshDatabase(), pollLocalBackend(), refreshGhRuns()]);
+      if (!app.localBackendAvailable && savedCloudKey) {
+        await verifyCloudKey(savedCloudKey, true);
+      }
+      // Only keep fast 2s polling when running against localhost; on cloud/phone poll GitHub runs every 30s
+      if (app.localBackendAvailable) {
+        app.pollTimer = setInterval(pollLocalBackend, 2000);
+      } else {
+        app.pollTimer = setInterval(refreshGhRuns, 30000);
+      }
+    });
+  </script>
+</body>
+</html>
