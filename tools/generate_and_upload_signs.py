@@ -265,7 +265,7 @@ def compute_bundle_hash(bundle: dict) -> str:
     # Deterministic hash ignoring volatile timestamps / sign_hash
     l = bundle["line"]
     canonical = {
-        "rules_v": 5,
+        "rules_v": 6,
         "line": {
             "code": l["code"],
             "display_code": l["display_code"],

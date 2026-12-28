@@ -6733,6 +6733,15 @@
           };
         };
 
+        // Non-ISR railway stations (e.g. A7 through-service stops): no ISR-only filter, pure 3+ -> "(i)" rule
+        if (!isIsrLineCode(currentLineCode)) {
+          const allCombined = [...isrCodes, ...otherCodes];
+          if (allCombined.length >= 3) {
+            return { transfers: [], info: true };
+          }
+          return { transfers: allCombined.map(toTransferObj), info: false };
+        }
+
         // Exact ISR interchange display rules:
         // - >= 3 ISR lines                       -> red "(i)" icon
         // - 2 ISR lines (+ any other lines)      -> show the 2 ISR lines only
