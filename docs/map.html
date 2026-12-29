@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0a0c12" />
+  <meta name="description" content="Official Okura Railway (OR / ISR) System Map — 石門鐵路路線圖" />
+  <link rel="icon" type="image/svg+xml" href="icon.svg" />
+  <title>Okura Railway (OR / ISR) Map · 石門鐵路路線圖</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=JetBrains+Mono:wght@500;600&family=Noto+Sans+HK:wght@400;600;700&display=swap" rel="stylesheet">
+  <style>
+    html, body {
+      height: 100%;
+      margin: 0;
+      font-family: 'Inter', 'Noto Sans HK', system-ui, sans-serif;
+      background: #0a0c12;
+      color: #e5e7eb;
+      overflow: hidden;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .font-mono-code { font-family: 'JetBrains Mono', ui-monospace, monospace; }
+    body { display: flex; flex-direction: column; height: 100vh; }
+    #viewport { position: relative; flex: 1 1 auto; min-height: 400px; overflow: hidden; background: #ffffff; }
+    #stage { position: absolute; top: 0; left: 0; transform-origin: 0 0; }
+  </style>
+</head>
+<body class="h-full flex flex-col">
+  <!-- Clean Public Top Bar -->
+  <header class="shrink-0 bg-[#0d1018]/95 backdrop-blur border-b border-white/[0.08] px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2 z-30">
+    <div class="flex items-center gap-2.5 min-w-0">
+      <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-sky-400 via-indigo-500 to-emerald-400 flex items-center justify-center font-extrabold text-xs text-white shadow-lg shadow-sky-500/20 shrink-0">
+        ISR
+      </div>
+      <div class="min-w-0">
+        <h1 class="text-xs sm:text-sm font-extrabold text-white tracking-tight truncate">Okura Railway (OR / ISR) Map · 石門鐵路路線圖</h1>
+        <p class="text-[10px] sm:text-[11px] text-gray-400 truncate">Scroll or pinch to zoom · Drag to pan · Double-click to zoom in</p>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+      <a href="isr-map.png" download="ISR_Railway_Map.png" class="px-2.5 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-[11px] sm:text-xs font-semibold text-gray-200 transition">
+        ⬇ PNG
+      </a>
+      <a href="isr-map.pdf" target="_blank" class="px-2.5 py-1.5 rounded-lg bg-sky-600/20 hover:bg-sky-600/30 border border-sky-500/35 text-[11px] sm:text-xs font-semibold text-sky-300 transition">
+        📄 PDF ↗
+      </a>
+      <a href="./" class="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-[11px] sm:text-xs font-semibold text-white transition">
+        Dashboard →
+      </a>
+    </div>
+  </header>
+
+  <!-- Quick Region Jump Bar -->
+  <div class="shrink-0 bg-[#111520] border-b border-white/[0.06] px-3 sm:px-5 py-1.5 flex items-center gap-1.5 overflow-x-auto z-20">
+    <button type="button" data-jump="fit" class="jump-btn shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-indigo-600/25 text-indigo-200 border border-indigo-500/40 hover:bg-indigo-600/35 transition">Full Map</button>
+    <button type="button" data-jump="0.45,0.44,2.8" class="jump-btn shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white/[0.04] text-gray-300 border border-white/[0.08] hover:bg-white/[0.1] hover:text-white transition">City Centre 市中心</button>
+    <button type="button" data-jump="0.33,0.18,2.6" class="jump-btn shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white/[0.04] text-gray-300 border border-white/[0.08] hover:bg-white/[0.1] hover:text-white transition">Northwest 西北</button>
+    <button type="button" data-jump="0.69,0.23,2.7" class="jump-btn shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white/[0.04] text-gray-300 border border-white/[0.08] hover:bg-white/[0.1] hover:text-white transition">Northeast 東北</button>
+    <button type="button" data-jump="0.68,0.58,2.8" class="jump-btn shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white/[0.04] text-gray-300 border border-white/[0.08] hover:bg-white/[0.1] hover:text-white transition">Eastern 東海道</button>
+    <button type="button" data-jump="0.42,0.70,2.8" class="jump-btn shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white/[0.04] text-gray-300 border border-white/[0.08] hover:bg-white/[0.1] hover:text-white transition">Imiya 伊宮</button>
+    <button type="button" data-jump="0.54,0.73,2.8" class="jump-btn shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white/[0.04] text-gray-300 border border-white/[0.08] hover:bg-white/[0.1] hover:text-white transition">Kijihara 雉晴</button>
+    <button type="button" data-jump="0.28,0.91,2.8" class="jump-btn shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white/[0.04] text-gray-300 border border-white/[0.08] hover:bg-white/[0.1] hover:text-white transition">Yeokju 樾州</button>
+    <button type="button" data-jump="0.16,0.80,2.8" class="jump-btn shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white/[0.04] text-gray-300 border border-white/[0.08] hover:bg-white/[0.1] hover:text-white transition">Miname &amp; Namiseki</button>
+    <button type="button" data-jump="0.88,0.87,2.8" class="jump-btn shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white/[0.04] text-gray-300 border border-white/[0.08] hover:bg-white/[0.1] hover:text-white transition">Legend 圖例</button>
+  </div>
+
+  <!-- Full-Viewport Interactive Map -->
+  <main id="viewport" class="relative flex-1 bg-white overflow-hidden select-none touch-none cursor-grab active:cursor-grabbing">
+    <div id="stage" class="absolute top-0 left-0 origin-top-left will-change-transform">
+      <img id="mapImg" src="isr-map.png" alt="Okura Railway (OR / ISR) Network Map — 石門鐵路路線圖"
+           fetchpriority="high" draggable="false" class="block max-w-none select-none pointer-events-none" />
+    </div>
+
+    <div class="absolute bottom-4 right-4 z-20 flex items-center gap-1 bg-[#0d1018]/90 backdrop-blur border border-white/[0.15] rounded-xl p-1 shadow-xl">
+      <button id="btnOut" type="button" class="w-8 h-8 rounded-lg hover:bg-white/[0.12] text-white font-bold text-sm transition" title="Zoom Out">−</button>
+      <span id="lblPct" class="px-2 text-[11px] font-mono-code text-gray-200 min-w-[48px] text-center">Fit</span>
+      <button id="btnIn" type="button" class="w-8 h-8 rounded-lg hover:bg-white/[0.12] text-white font-bold text-sm transition" title="Zoom In">+</button>
+      <div class="w-px h-5 bg-white/[0.12] mx-0.5"></div>
+      <button id="btnFit" type="button" class="px-2.5 h-8 rounded-lg hover:bg-white/[0.12] text-[11px] font-semibold text-gray-200 transition">Fit</button>
+      <button id="btnFs" type="button" class="w-8 h-8 rounded-lg hover:bg-white/[0.12] text-gray-200 text-sm transition" title="Fullscreen">⛶</button>
+    </div>
+  </main>
+
+  <script>
+    const vp = document.getElementById("viewport");
+    const stage = document.getElementById("stage");
+    const img = document.getElementById("mapImg");
+    const lbl = document.getElementById("lblPct");
+    const st = { s: 1, fit: 1, min: 0.1, max: 4, tx: 0, ty: 0, w: 4096, h: 4096, drag: false, sx: 0, sy: 0, pd: 0, ps: 1, moved: false };
+
+    function apply() {
+      stage.style.transform = `translate3d(${st.tx}px, ${st.ty}px, 0) scale(${st.s})`;
+      const rel = Math.round((st.s / st.fit) * 100);
+      lbl.textContent = Math.abs(rel - 100) <= 2 ? "Fit" : `${rel}%`;
+    }
+    function fit() {
+      const vw = vp.clientWidth, vh = vp.clientHeight;
+      if (vw < 40 || vh < 40) return;
+      const s = Math.min(vw / st.w, vh / st.h);
+      st.fit = s; st.min = s * 0.85; st.max = Math.max(s * 7.5, 2.2);
+      st.s = s; st.tx = (vw - st.w * s) / 2; st.ty = (vh - st.h * s) / 2; st.moved = false;
+      apply();
+    }
+    function zoomAt(target, cx, cy) {
+      st.moved = true;
+      const ns = Math.max(st.min, Math.min(st.max, target));
+      const r = ns / st.s;
+      st.tx = cx - (cx - st.tx) * r;
+      st.ty = cy - (cy - st.ty) * r;
+      st.s = ns;
+      apply();
+    }
+    function jump(nx, ny, mult) {
+      st.moved = true;
+      const vw = vp.clientWidth || 800, vh = vp.clientHeight || 600;
+      const s = Math.min(st.max, st.fit * mult);
+      st.s = s; st.tx = vw / 2 - nx * st.w * s; st.ty = vh / 2 - ny * st.h * s;
+      apply();
+    }
+    const ready = () => { if (img.naturalWidth > 0) { st.w = img.naturalWidth; st.h = img.naturalHeight; } fit(); };
+    if (img.complete && img.naturalWidth > 0) ready();
+    else img.addEventListener("load", ready);
+    if (typeof ResizeObserver !== "undefined") {
+      new ResizeObserver(() => { if (!st.moved) fit(); }).observe(vp);
+    }
+    window.addEventListener("resize", fit);
+
+    vp.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      const r = vp.getBoundingClientRect();
+      zoomAt(st.s * (e.deltaY < 0 ? 1.18 : 1 / 1.18), e.clientX - r.left, e.clientY - r.top);
+    }, { passive: false });
+    vp.addEventListener("mousedown", (e) => { if (e.button === 0) { st.drag = true; st.sx = e.clientX - st.tx; st.sy = e.clientY - st.ty; } });
+    window.addEventListener("mousemove", (e) => { if (st.drag) { st.tx = e.clientX - st.sx; st.ty = e.clientY - st.sy; apply(); } });
+    window.addEventListener("mouseup", () => { st.drag = false; });
+    vp.addEventListener("dblclick", (e) => {
+      const r = vp.getBoundingClientRect();
+      zoomAt((st.s / st.fit) > 2.2 ? st.fit : st.s * 2, e.clientX - r.left, e.clientY - r.top);
+    });
+    vp.addEventListener("touchstart", (e) => {
+      if (e.touches.length === 1) { st.drag = true; st.sx = e.touches[0].clientX - st.tx; st.sy = e.touches[0].clientY - st.ty; }
+      else if (e.touches.length === 2) { st.drag = false; st.pd = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY); st.ps = st.s; }
+    }, { passive: true });
+    vp.addEventListener("touchmove", (e) => {
+      if (e.touches.length === 1 && st.drag) { e.preventDefault(); st.tx = e.touches[0].clientX - st.sx; st.ty = e.touches[0].clientY - st.sy; apply(); }
+      else if (e.touches.length === 2 && st.pd > 0) {
+        e.preventDefault();
+        const r = vp.getBoundingClientRect();
+        const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+        zoomAt(st.ps * (d / st.pd), ((e.touches[0].clientX + e.touches[1].clientX) / 2) - r.left, ((e.touches[0].clientY + e.touches[1].clientY) / 2) - r.top);
+      }
+    }, { passive: false });
+    vp.addEventListener("touchend", () => { st.drag = false; st.pd = 0; });
+
+    document.getElementById("btnIn").addEventListener("click", () => zoomAt(st.s * 1.35, vp.clientWidth / 2, vp.clientHeight / 2));
+    document.getElementById("btnOut").addEventListener("click", () => zoomAt(st.s / 1.35, vp.clientWidth / 2, vp.clientHeight / 2));
+    document.getElementById("btnFit").addEventListener("click", fit);
+    document.getElementById("btnFs").addEventListener("click", () => {
+      if (!document.fullscreenElement) vp.requestFullscreen?.().catch(() => {});
+      else document.exitFullscreen?.();
+    });
+    document.addEventListener("fullscreenchange", () => setTimeout(fit, 80));
+    document.querySelectorAll(".jump-btn").forEach(b => b.addEventListener("click", () => {
+      if (b.dataset.jump === "fit") fit();
+      else { const [x, y, m] = b.dataset.jump.split(",").map(Number); jump(x, y, m); }
+    }));
+  </script>
+</body>
+</html>
